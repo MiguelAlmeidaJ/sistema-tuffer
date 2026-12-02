@@ -75,3 +75,7 @@
 .cart-clean-coupon>form,.cart-clean-coupon>.applied-coupon{margin-top:12px}
 .cart-clean-coupon>form{display:grid;grid-template-columns:minmax(0,1fr) auto}
 .cart-clean-coupon>form input{min-width:0}
+
+/* Keep cart quantity actions usable for larger wholesale orders. */
+.cart-clean-heading~.cart-layout .quantity-stepper button:disabled{cursor:not-allowed;opacity:.45}
+.cart-clean-heading~.cart-layout .quantity-stepper button:not(:disabled){cursor:pointer}
