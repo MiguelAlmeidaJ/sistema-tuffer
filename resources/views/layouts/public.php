@@ -32,24 +32,18 @@
     <?php $requestPath=(string)parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);$checkoutRequest=str_starts_with($requestPath,'/checkout');$isPrivacyPage=$requestPath==='/politica-de-privacidade'||$requestPath==='/politicas'||str_starts_with($requestPath,'/politicas/'); ?>
     <?php require dirname(__DIR__) . '/components/public/header.php'; ?>
     <?php
-    $asaasEnvironment = strtolower(trim((string) ($_ENV['ASAAS_ENV'] ?? 'sandbox')));
-    $asaasCheckoutStatus = \App\Services\Payments\Asaas\AsaasCheckoutAccess::status($authUser ?? null);
-    $isAsaasSandbox = $asaasEnvironment === 'sandbox';
-    $isAsaasProductionPaused = $asaasEnvironment === 'production' && $asaasCheckoutStatus !== 'allowed';
+    // Only the explicit Asaas sandbox environment displays a public test banner.
+    // Production checkout availability is enforced separately at checkout.
+    $isAsaasSandbox = \App\Services\Payments\Asaas\AsaasCheckoutAccess::sandbox();
     ?>
     <?php if ($isAsaasSandbox): ?>
     <div role="status" aria-label="Ambiente de testes da Tuffer" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;background:#fff3d5;color:#64420a;border-block:1px solid #f0d49b;padding:12px 18px;text-align:center;font-size:13px;line-height:1.5">
         <strong style="letter-spacing:.06em">⚠ AMBIENTE DE TESTES</strong>
-        <span><?php if ($asaasCheckoutStatus === 'allowed'): ?>
+        <span><?php if (\App\Services\Payments\Asaas\AsaasCheckoutAccess::allowed($authUser ?? null)): ?>
           Acesso autorizado para homologação do Asaas Sandbox. Somente cobranças fictícias devem ser utilizadas.
         <?php else: ?>
           A Tuffer está em atualização. Pedidos e pagamentos estão temporariamente suspensos para o público.
         <?php endif; ?></span>
-    </div>
-    <?php elseif ($isAsaasProductionPaused): ?>
-    <div role="status" aria-label="Compras temporariamente indisponíveis" style="display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;background:#fff7e5;color:#76531a;border-block:1px solid #f0dfbf;padding:11px 18px;text-align:center;font-size:13px;line-height:1.5">
-        <strong>Compras temporariamente indisponíveis</strong>
-        <span>Estamos preparando os pagamentos. Você pode continuar navegando pelos produtos.</span>
     </div>
     <?php endif; ?>
     <?php if ($flashSuccess): ?><div class="toast toast--success" role="status"><?= e($flashSuccess) ?></div><?php endif; ?>
