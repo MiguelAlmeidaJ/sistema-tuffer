@@ -59,8 +59,18 @@ final class CheckoutController extends Controller
         $postalCode = (string)($cart['postal_code'] ?? '');
         $matchedAddressId = null;
         foreach ($addresses as $address) {
-            if (preg_replace('/\D+/', '', (string)$address['postal_code']) === preg_replace('/\D+/', '', $postalCode)) {
-                $matchedAddressId = (int)$address['id']; break;
+            if (preg_replace('/\\D+/', '', (string)$address['postal_code']) === $postalCode) {
+                $matchedAddressId = (int)$address['id'];
+                break;
+            }
+        }
+        // On the first checkout visit, use the primary customer address.
+        if ($matchedAddressId === null && $addresses !== []) {
+            $matchedAddressId = (int)$addresses[0]['id'];
+            $postalCode = preg_replace('/\\D+/', '', (string)$addresses[0]['postal_code']) ?? '';
+            if (strlen($postalCode) === 8) {
+                $cartService->setPostalCode($postalCode);
+                $cart = $cartService->summary();
             }
         }
         $quoteService = new ShippingQuoteService();
@@ -90,12 +100,69 @@ final class CheckoutController extends Controller
     public function quotes(): string
     {
         header('Content-Type: application/json; charset=UTF-8');
-        $cart = (new CartService())->summary();
-        $postalCode = (string) ($_POST['postal_code'] ?? '');
-        return json_encode(
-            (new ShippingQuoteService())->quotes($cart, $postalCode),
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ) ?: '{}';
+        $address = $this->checkoutDeliveryAddress();
+        if ($address === null) {
+            http_response_code(422);
+            return json_encode(['error' => 'Selecione um endereço de entrega cadastrado.'], JSON_UNESCAPED_UNICODE) ?: '{}';
+        }
+        $cartService = new CartService();
+        $postalCode = preg_replace('/\\D+/', '', (string)$address['postal_code']) ?? '';
+        if (strlen($postalCode) !== 8) {
+            http_response_code(422);
+            return '{"error":"CEP do endereço inválido."}';
+        }
+        $cartService->setPostalCode($postalCode);
+        $cart = $cartService->summary();
+        $quotes = (new ShippingQuoteService())->quotes($cart, $postalCode);
+        $shipping = (new ShippingChoiceService())->apply($cart, $quotes);
+        return json_encode($shipping, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+    }
+
+    public function chooseShipping(): string
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        $address = $this->checkoutDeliveryAddress();
+        if ($address === null) {
+            http_response_code(422);
+            return '{"error":"Selecione um endereço válido."}';
+        }
+        $cartService = new CartService();
+        $cart = $cartService->summary();
+        $postal = preg_replace('/\\D+/', '', (string)$address['postal_code']) ?? '';
+        if (strlen($postal) !== 8) {
+            http_response_code(422);
+            return '{"error":"CEP de entrega inválido."}';
+        }
+        if ((string)($cart['postal_code'] ?? '') !== $postal) {
+            $cartService->setPostalCode($postal);
+            $cart = $cartService->summary();
+        }
+        $storeId = (int)($_POST['store_id'] ?? 0);
+        $serviceId = trim((string)($_POST['service_id'] ?? ''));
+        $knownStore = false;
+        foreach ($cart['groups'] as $group) {
+            if ((int)$group['store_id'] === $storeId) $knownStore = true;
+        }
+        if (!$knownStore || $serviceId === '') {
+            http_response_code(422);
+            return '{"error":"Selecione uma modalidade de entrega válida."}';
+        }
+        $quote = (new ShippingQuoteService())->quotes($cart, $postal);
+        $choices = new ShippingChoiceService();
+        if (!$choices->save($cart, $postal, $storeId, $serviceId, $quote)) {
+            http_response_code(422);
+            return '{"error":"Essa modalidade não está disponível. Recalcule o frete."}';
+        }
+        $shipping = $choices->apply($cart, $quote);
+        return json_encode($shipping, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+    }
+
+    private function checkoutDeliveryAddress(): ?array
+    {
+        if ((Auth::user()['type'] ?? null) !== 'customer') return null;
+        $statement = Database::connection()->prepare('SELECT id,postal_code FROM user_addresses WHERE id=? AND user_id=? LIMIT 1');
+        $statement->execute([(int)($_POST['address_id'] ?? 0), Auth::id()]);
+        return $statement->fetch(\\PDO::FETCH_ASSOC) ?: null;
     }
 
     public function store(): string
@@ -149,28 +216,28 @@ final class CheckoutController extends Controller
 
         $chosenPostal = preg_replace('/\D+/', '', (string)$selectedAddress['postal_code']) ?? '';
         if ($chosenPostal !== (string)($cart['postal_code'] ?? '')) {
-            Session::flash('guide','Seu endereço de entrega mudou. Selecione novamente o frete no carrinho.');
-            return Response::redirect('/carrinho');
+            Session::flash('guide','Seu endereço de entrega mudou. Selecione novamente o frete nesta etapa.');
+            return Response::redirect('/checkout');
         }
         // Fresh quote, same service ID. Never accept a browser-supplied price.
         $shipping = (new ShippingQuoteService())->quotes($cart, $chosenPostal, true);
         if (!$shipping['configured']) {
             Session::flash('guide','A entrega está temporariamente indisponível.');
-            return Response::redirect('/carrinho');
+            return Response::redirect('/checkout');
         }
         $choices = new ShippingChoiceService();
         $shipping = $choices->apply($cart, $shipping);
         if (empty($shipping['selection_complete'])) {
             Session::flash('guide','A modalidade de entrega mudou ou expirou. Selecione o frete novamente.');
-            return Response::redirect('/carrinho');
+            return Response::redirect('/checkout');
         }
         $shippingSelections = [];
         foreach ($cart['groups'] as $group) {
             $storeId = (int)$group['store_id'];
             $option = $shipping['stores'][$storeId]['selected_option'] ?? null;
             if (!is_array($option)) {
-                Session::flash('guide','Selecione o frete no carrinho antes de finalizar.');
-                return Response::redirect('/carrinho');
+                Session::flash('guide','Selecione a entrega no checkout antes de finalizar.');
+                return Response::redirect('/checkout');
             }
             $shippingSelections[$storeId] = $option;
         }
