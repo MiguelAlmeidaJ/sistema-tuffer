@@ -165,7 +165,7 @@ final class CartController extends Controller
             Session::flash('guide','Informe um endereço e escolha uma entrega válida.');
             return Response::redirect('/carrinho');
         }
-        $quote = (new ShippingQuoteService())->quotes($cart,$postalCode,true);
+        $quote = (new ShippingQuoteService())->quotes($cart,$postalCode,false);
         if (!(new ShippingChoiceService())->save($cart,$postalCode,$storeId,$serviceId,$quote)) {
             Session::flash('guide','Esta opção de entrega não está mais disponível. Selecione outra modalidade.');
         } else {
