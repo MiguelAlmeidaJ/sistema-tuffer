@@ -976,6 +976,7 @@ document.querySelectorAll('[data-checkout]').forEach(form=>{
     if(scroll)card.scrollIntoView({behavior:'smooth',block:'center'});
   };
   qa('[data-step-toggle]').forEach(button=>button.addEventListener('click',()=>open(button.closest('[data-checkout-step]'))));
+  q('[data-checkout-open-shipping]')?.addEventListener('click',()=>open(cards.shipping));
   const shippingComplete=()=>{
     const stores=qa('[data-shipping-store]');
     return stores.length>0&&stores.every(store=>!!q('[data-shipping-service]',store));
