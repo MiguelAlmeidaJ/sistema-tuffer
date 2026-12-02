@@ -66,3 +66,22 @@ $grandTotal=max(0,(float)$cart['total']+$shippingTotal);
 <aside class="order-summary cart-summary"><h2>Resumo</h2><div class="coupon-block"><?php $hasCoupon=false;foreach($cart['groups'] as $group)if($group['coupon'])$hasCoupon=true;?><details class="cart-clean-coupon" <?=$hasCoupon?'open':''?>><summary><?=$hasCoupon?'Cupom aplicado':'Adicionar cupom'?></summary><?php if($hasCoupon):?><?php foreach($cart['groups'] as $group):if(!$group['coupon'])continue;?><div class="applied-coupon"><span><b>✓ <?=e($group['coupon']['code'])?> aplicado</b><small><?=e($group['store_name'])?></small></span><form method="post" action="<?=e(url('/carrinho/cupom/'.$group['store_id']))?>"><?=csrf_field()?><input type="hidden" name="_method" value="DELETE"><button aria-label="Remover cupom">×</button></form></div><?php endforeach;?><?php else:?><form method="post" action="<?=e(url('/carrinho/cupom'))?>"><?=csrf_field()?><input name="code" maxlength="60" placeholder="Código do cupom" required><button>Aplicar</button></form><?php endif;?></details></div><dl><div><dt>Produtos</dt><dd>R$ <?=number_format((float)$cart['subtotal'],2,',','.')?></dd></div><div class="discount-row"><dt>Descontos</dt><dd>− R$ <?=number_format((float)$cart['discount_total'],2,',','.')?></dd></div><div><dt>Entrega</dt><dd><?=!empty($shipping['selection_complete'])?'R$ '.number_format($shippingTotal,2,',','.'):'Selecionar frete'?></dd></div></dl><div class="order-summary__total"><span>Total</span><strong>R$ <?=number_format($grandTotal,2,',','.')?></strong></div><?php $canContinue=($authUser['type']??null)===null || ($authUser['type']??null)==='customer'; if($cart['minimums_met']&&!empty($shipping['selection_complete'])&&$canContinue):?><a class="button button--primary button--block" href="<?=e(url('/checkout'))?>">Finalizar compra →</a><?php elseif(!$canContinue):?><a class="button button--secondary button--block" href="<?=e(url(($authUser['type']??'')==='admin'?'/admin':'/vendedor'))?>">Acessar meu painel</a><?php else:?><a class="button button--secondary button--block" href="#cart-delivery"><?=$cart['minimums_met']?'Escolher entrega':'Complete os mínimos'?></a><?php endif;?></aside></div>
 <div class="mobile-cart-action"><span><small>Total estimado</small><strong>R$ <?=number_format($grandTotal,2,',','.')?></strong></span><?php if($cart['minimums_met']&&!empty($shipping['selection_complete'])&&$canContinue):?><a class="button button--primary" href="<?=e(url('/checkout'))?>">Finalizar</a><?php elseif(!$canContinue):?><a class="button button--secondary" href="<?=e(url(($authUser['type']??'')==='admin'?'/admin':'/vendedor'))?>">Meu painel</a><?php else:?><a class="button button--secondary" href="#cart-delivery">Escolher entrega</a><?php endif;?></div>
 <?php endif;?>
+
+<script>
+(() => {
+  document.querySelectorAll('.cart-shipping-choice').forEach(form => {
+    form.addEventListener('submit', event => {
+      const button = form.querySelector('.cart-shipping-choice__button');
+      if (!button || form.dataset.submitting === '1') {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = '1';
+      button.setAttribute('aria-busy', 'true');
+      button.classList.add('is-saving');
+      const detail = button.querySelector('.cart-shipping-choice__detail small');
+      if (detail) detail.textContent = 'Salvando modalidade de entrega...';
+    });
+  });
+})();
+</script>
