@@ -42,6 +42,7 @@ $router->get('/checkout/pedido/{code}', [CheckoutConfirmationController::class, 
 $router->post('/checkout/pedido/{code}/pagamento/atualizar', [CheckoutConfirmationController::class, 'refresh'], ['auth','role:customer','csrf']);
 $router->get('/checkout/parcelamento', [CardInstallmentPricingController::class, 'show']);
 $router->post('/checkout/cotacoes', [CheckoutController::class, 'quotes'], ['auth', 'role:customer', 'csrf']);
+$router->post('/checkout/frete/escolher', [CheckoutController::class, 'chooseShipping'], ['auth', 'role:customer', 'csrf']);
 $router->post('/checkout/finalizar', [CheckoutController::class, 'store'], ['auth', 'role:customer', 'csrf']);
 $router->get('/rastrear-pedido', [TrackingController::class, 'index']);
 $router->post('/rastrear-pedido', [TrackingController::class, 'track'], ['csrf']);
