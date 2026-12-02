@@ -279,7 +279,7 @@ final class ShippingQuoteService
             'length' => max(16, (float) $item['shipping_length']),
             'weight' => max(0.1, (float) $item['shipping_weight']),
             'insurance_value' => round((float) $item['unit_price'], 2),
-            'quantity' => min(100, max(1, (int) $item['quantity'])),
+            'quantity' => max(1, (int) $item['quantity']),
         ], $items);
         $payloadData = [
             'from' => ['postal_code' => $from],
