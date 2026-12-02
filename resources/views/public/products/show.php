@@ -71,7 +71,7 @@ if (!empty($product['width']) && !empty($product['height']) && !empty($product['
 
         <div class="product-purchase-card">
             <div class="product-price" data-price-box>
-                <div data-price-discount-row <?= $discount ? '' : 'hidden' ?>>
+                <div data-price-discount-row <?= $discount > 0 ? '' : 'hidden' ?>>
                     <del data-price-regular>R$ <?= number_format($regularPrice,2,',','.') ?></del>
                     <b data-price-discount>-<?= $discount ?>%</b>
                 </div>
@@ -110,10 +110,11 @@ if (!empty($product['width']) && !empty($product['height']) && !empty($product['
                 </div>
 
                 <div class="buy-form__actions buy-form__actions--v2">
-                    <label>Quantidade
+                    <div class="product-quantity-zone">
+                      <label for="product-order-quantity">Quantidade</label>
                         <div class="product-quantity-control">
                             <button type="button" data-product-quantity-decrease aria-label="Diminuir quantidade">−</button>
-                            <input type="number" name="quantity" min="<?= $cartMode==='wholesale'?max(1,(int)$product['wholesale_min_quantity']):1 ?>" max="<?= max(1,(int)$selected['available']) ?>" value="<?= $cartMode==='wholesale'?max(1,(int)$product['wholesale_min_quantity']):1 ?>" data-product-quantity>
+                            <input type="number" id="product-order-quantity" name="quantity" min="<?= $cartMode==='wholesale'?max(1,(int)$product['wholesale_min_quantity']):1 ?>" max="<?= max(1,min(999,(int)$selected['available'])) ?>" value="<?= $cartMode==='wholesale'?max(1,(int)$product['wholesale_min_quantity']):1 ?>" data-product-quantity>
                             <button type="button" data-product-quantity-increase aria-label="Aumentar quantidade">+</button>
                         </div>
                         <span class="product-quantity-hint">Adicionar unidades rapidamente</span>
@@ -122,7 +123,7 @@ if (!empty($product['width']) && !empty($product['height']) && !empty($product['
                           <button type="button" data-product-quantity-add="50" aria-label="Adicionar 50 unidades">+50</button>
                           <button type="button" data-product-quantity-add="100" aria-label="Adicionar 100 unidades">+100</button>
                         </div>
-                    </label>
+                    </div>
                     <button class="button button--primary product-add-button" type="submit" <?= (int)$selected['available'] < 1 ? 'disabled' : '' ?> data-add-button>Adicionar ao carrinho</button>
                 </div>
             </form>
