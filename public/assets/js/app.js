@@ -970,19 +970,34 @@ document.querySelectorAll('[data-checkout]').forEach(form=>{
   const qa=(selector,root=form)=>[...root.querySelectorAll(selector)];
   const money=value=>Number(value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   const cards=Object.fromEntries(qa('[data-checkout-step]').map(card=>[card.dataset.checkoutStep,card]));
-  const open=(card,scroll=true)=>{if(!card||card.classList.contains('is-locked'))return;qa('[data-checkout-step]').forEach(item=>item.classList.toggle('is-open',item===card));if(scroll)card.scrollIntoView({behavior:'smooth',block:'center'})};
+  const open=(card,scroll=true)=>{
+    if(!card||card.classList.contains('is-locked'))return;
+    qa('[data-checkout-step]').forEach(item=>item.classList.toggle('is-open',item===card));
+    if(scroll)card.scrollIntoView({behavior:'smooth',block:'center'});
+  };
   qa('[data-step-toggle]').forEach(button=>button.addEventListener('click',()=>open(button.closest('[data-checkout-step]'))));
-  const shippingComplete=()=>{const stores=qa('[data-shipping-store]');return stores.length>0&&stores.every(store=>!!q('[data-shipping-service]',store))};
-  const addressMatches=()=>{const address=q('[name="address_id"]:checked');return !!address&&address.dataset.postalCode===form.dataset.shippingPostal};
+  const shippingComplete=()=>{
+    const stores=qa('[data-shipping-store]');
+    return stores.length>0&&stores.every(store=>!!q('[data-shipping-service]',store));
+  };
+  const activeAddress=()=>q('[name="address_id"]:checked');
+  const addressMatches=()=>!!activeAddress()&&activeAddress().dataset.postalCode===form.dataset.shippingPostal;
+  const feedback=(text,error=false)=>{
+    const target=q('[data-checkout-shipping-feedback]');
+    if(!target)return;
+    target.textContent=text;
+    target.classList.toggle('is-error',error);
+  };
   const refreshTotals=()=>{
     const shipping=qa('[data-shipping-price]').reduce((sum,input)=>sum+Number(input.dataset.shippingPrice||0),0);
     const base=Number(q('[data-summary-total]')?.dataset.baseTotal||0);
     const total=base+shipping;
-    if(q('[data-summary-shipping]'))q('[data-summary-shipping]').textContent=shippingComplete()?money(shipping):'Escolher no carrinho';
+    if(q('[data-summary-shipping]'))q('[data-summary-shipping]').textContent=shippingComplete()?money(shipping):'Selecione a entrega';
     if(q('[data-summary-total]'))q('[data-summary-total]').textContent=money(total);
     if(q('[data-installment]'))q('[data-installment]').textContent='Pagamento seguro via Asaas';
     document.querySelectorAll('[data-mobile-total]').forEach(item=>item.textContent=money(total));
-    const submit=q('[data-checkout-submit]');if(!submit)return;
+    const submit=q('[data-checkout-submit]');
+    if(!submit)return;
     const ready=form.dataset.customer==='1'&&addressMatches()&&shippingComplete()
       &&!!q('[name="terms"]:checked')&&form.dataset.paymentConfigured==='1';
     submit.disabled=!ready;
@@ -990,38 +1005,158 @@ document.querySelectorAll('[data-checkout]').forEach(form=>{
     submit.classList.toggle('button--primary',ready);
     submit.classList.toggle('button--secondary',!ready);
     if(ready)submit.textContent='Finalizar compra — '+money(total);
-    else if(!addressMatches())submit.textContent='Confirme a entrega no carrinho';
-    else if(!shippingComplete())submit.textContent='Escolha o frete no carrinho';
+    else if(!activeAddress())submit.textContent='Escolha seu endereço de entrega';
+    else if(!addressMatches())submit.textContent='Atualize o frete para o endereço escolhido';
+    else if(!shippingComplete())submit.textContent='Escolha uma modalidade de entrega';
     else if(form.dataset.paymentConfigured!=='1')submit.textContent='Pagamento em configuração';
     else submit.textContent='Aceite os termos para continuar';
     const mobile=document.querySelector('[data-mobile-submit]');
-    if(mobile){mobile.disabled=!ready;mobile.textContent=ready?'Finalizar':'Revisar entrega';mobile.classList.toggle('button--primary',ready);mobile.classList.toggle('button--secondary',!ready)}
+    if(mobile){
+      mobile.disabled=!ready;
+      mobile.textContent=ready?'Finalizar':'Revisar entrega';
+      mobile.classList.toggle('button--primary',ready);
+      mobile.classList.toggle('button--secondary',!ready);
+    }
+    const message=q('[data-step-summary]',cards.shipping);
+    if(message)message.textContent=shippingComplete()&&addressMatches()?'Frete selecionado':'Escolha a transportadora e confira o prazo';
+    cards.shipping?.classList.toggle('is-complete',shippingComplete()&&addressMatches());
+  };
+  let shippingBusy=false;
+  const postShipping=async(url,fields)=>{
+    const body=new FormData();
+    body.set('_token',q('[name="_token"]')?.value||'');
+    Object.entries(fields).forEach(([key,value])=>body.set(key,String(value)));
+    const response=await fetch(url,{
+      method:'POST',credentials:'same-origin',body,
+      headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}
+    });
+    let data;
+    try{data=await response.json()}catch{throw new Error('A consulta de entrega não retornou uma resposta válida.')}
+    if(!response.ok||data.error)throw new Error(data.error||'Não foi possível consultar a entrega.');
+    return data;
+  };
+  const renderShipping=(state)=>{
+    const stores=state.stores||{};
+    qa('[data-shipping-store]').forEach(container=>{
+      const storeId=container.dataset.shippingStore;
+      const details=stores[storeId]||{};
+      const root=q('.checkout-shipping-options',container);
+      if(!root)return;
+      root.replaceChildren();
+      q('[data-shipping-service]',container)?.remove();
+      const options=Array.isArray(details.options)?details.options:[];
+      if(!options.length){
+        const empty=document.createElement('p');
+        empty.className='checkout-shipping-empty';
+        empty.textContent=details.message||'Nenhuma opção disponível para este endereço.';
+        root.append(empty);
+        return;
+      }
+      options.forEach(option=>{
+        const selected=String(details.selected??'')===String(option.id);
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='checkout-shipping-option'+(selected?' is-selected':'');
+        button.dataset.shippingChoice='';
+        button.dataset.storeId=storeId;
+        button.dataset.serviceId=String(option.id);
+        button.setAttribute('aria-pressed',selected?'true':'false');
+        const label=document.createElement('span');
+        const title=document.createElement('strong');
+        title.textContent=(option.carrier||'Transportadora')+' · '+(option.service||'Entrega');
+        const deadline=document.createElement('small');
+        deadline.textContent='Previsão: '+(option.arrival_min||'a confirmar')+' a '+(option.arrival_max||'a confirmar');
+        label.append(title,deadline);
+        const price=document.createElement('b');
+        price.textContent=money(option.price);
+        button.append(label,price);
+        root.append(button);
+      });
+      const selected=details.selected_option;
+      if(selected){
+        const hidden=document.createElement('input');
+        hidden.type='hidden';
+        hidden.name='shipping['+storeId+']';
+        hidden.value=String(selected.id);
+        hidden.dataset.shippingService='';
+        hidden.dataset.shippingPrice=String(selected.price);
+        container.append(hidden);
+      }
+    });
+    refreshTotals();
+  };
+  const calculateForAddress=async(address,scroll=true)=>{
+    if(!address||shippingBusy)return;
+    shippingBusy=true;
+    feedback('Consultando transportadoras e prazos…');
+    qa('[data-shipping-store]').forEach(store=>{
+      q('[data-shipping-service]',store)?.remove();
+      q('.checkout-shipping-options',store)?.replaceChildren();
+    });
+    form.dataset.shippingPostal='';
+    refreshTotals();
+    if(scroll)open(cards.shipping);
+    try{
+      const state=await postShipping(form.dataset.quotesUrl,{address_id:address.value});
+      form.dataset.shippingPostal=address.dataset.postalCode||'';
+      renderShipping(state);
+      feedback(state.configured?'Selecione a opção de entrega que preferir.':'A consulta de frete está temporariamente indisponível.',!state.configured);
+    }catch(error){
+      feedback(error instanceof Error?error.message:'Não foi possível calcular o frete.',true);
+    }finally{
+      shippingBusy=false;
+      refreshTotals();
+    }
   };
   qa('[name="address_id"]').forEach(input=>input.addEventListener('change',()=>{
     const summary=q('[data-step-summary]',cards.address);
     if(summary)summary.textContent=input.dataset.addressSummary||'Endereço selecionado';
-    const message=q('[data-step-summary]',cards.shipping);
-    if(message)message.textContent=addressMatches()?'Frete selecionado e salvo':'Novo endereço: altere o frete no carrinho';
-    cards.shipping?.classList.toggle('is-complete',addressMatches()&&shippingComplete());
-    refreshTotals();
-    if(addressMatches())open(cards.payment);
+    calculateForAddress(input);
   }));
+  q('[data-shipping-groups]')?.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-shipping-choice]');
+    if(!button||shippingBusy||!activeAddress())return;
+    shippingBusy=true;
+    const previous=qa('[data-shipping-choice].is-selected');
+    qa('[data-shipping-choice]').filter(b=>b.dataset.storeId===button.dataset.storeId).forEach(b=>{
+      b.classList.remove('is-selected');b.setAttribute('aria-pressed','false');
+    });
+    button.classList.add('is-selected');button.setAttribute('aria-pressed','true');
+    feedback('Salvando entrega…');
+    try{
+      const state=await postShipping(form.dataset.shippingChoiceUrl,{
+        address_id:activeAddress().value,store_id:button.dataset.storeId,service_id:button.dataset.serviceId
+      });
+      renderShipping(state);
+      feedback('Entrega atualizada.');
+      if(shippingComplete())open(cards.payment,false);
+    }catch(error){
+      previous.forEach(b=>{b.classList.add('is-selected');b.setAttribute('aria-pressed','true')});
+      button.classList.remove('is-selected');button.setAttribute('aria-pressed','false');
+      feedback(error instanceof Error?error.message:'Não foi possível selecionar a entrega.',true);
+    }finally{
+      shippingBusy=false;
+      refreshTotals();
+    }
+  });
   qa('[name="payment_method"]').forEach(input=>input.addEventListener('change',()=>{
     qa('[data-payment-panel]').forEach(panel=>panel.hidden=panel.dataset.paymentPanel!==input.value);
     const summary=q('[data-step-summary]',cards.payment);
     if(summary)summary.textContent=input.closest('label')?.querySelector('b')?.textContent||'Pagamento selecionado';
-    cards.payment?.classList.add('is-complete');refreshTotals();
+    cards.payment?.classList.add('is-complete');
+    refreshTotals();
   }));
   q('[name="terms"]')?.addEventListener('change',refreshTotals);
   document.querySelector('[data-mobile-submit]')?.addEventListener('click',()=>form.requestSubmit());
   let submitting=false;
   form.addEventListener('submit',event=>{
-    if(!addressMatches()||!shippingComplete()){event.preventDefault();return}
+    if(!addressMatches()||!shippingComplete()||shippingBusy){event.preventDefault();return}
     if(submitting){event.preventDefault();return}
     submitting=true;
     const button=q('[data-checkout-submit]');
     if(button){button.disabled=true;button.textContent='Criando pedido…'}
-    const mobile=document.querySelector('[data-mobile-submit]');if(mobile)mobile.disabled=true;
+    const mobile=document.querySelector('[data-mobile-submit]');
+    if(mobile)mobile.disabled=true;
   });
   refreshTotals();
   if(!addressMatches())open(cards.address,false);
