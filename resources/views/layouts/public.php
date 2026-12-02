@@ -22,6 +22,7 @@
     <script defer src="<?= e(asset('js/app.js')) ?>"></script>
     <script defer src="<?= e(asset('js/checkout-installments.js')) ?>"></script>
     <script defer src="<?= e(asset('js/commerce-ux.js')) ?>"></script>
+    <script defer src="<?= e(asset('js/cart-live.js')) ?>"></script>
     <script defer src="<?= e(asset('js/purchase-assistant.js')) ?>"></script>
     <?php if (empty($authUser)): ?><script defer src="<?=e(asset('js/account-gate.js'))?>"></script><?php endif;?>
     <script defer src="<?=e(asset('js/header-dropdowns.js'))?>"></script>
