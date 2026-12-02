@@ -55,7 +55,7 @@ final class ShippingQuoteService
             }
         }
         $cached = Session::get($cacheKey);
-        if (!$refresh && !$containsBulk && is_array($cached) && ($cached['fingerprint'] ?? '') === $fingerprint) return $cached['state'];
+        if (!$refresh && is_array($cached) && ($cached['fingerprint'] ?? '') === $fingerprint && time() - (int)($cached['created_at'] ?? 0) < 300) return $cached['state'];
 
         foreach ($cart['groups'] as $group) {
             $storeId = (int) $group['store_id'];
@@ -96,7 +96,7 @@ final class ShippingQuoteService
         }
 
         $state['shipping_total'] = round($state['shipping_total'], 2);
-        Session::put($cacheKey, ['fingerprint' => $fingerprint, 'state' => $state]);
+        Session::put($cacheKey, ['fingerprint' => $fingerprint, 'state' => $state, 'created_at' => time()]);
         return $state;
     }
 
