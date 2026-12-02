@@ -5,10 +5,14 @@ $currentQuery = (string) (parse_url($currentRequest, PHP_URL_QUERY) ?? '');
 $currentReturn = $currentPath . ($currentQuery !== '' ? '?' . $currentQuery : '');
 $guestLoginUrl = url('/entrar?redirect=' . rawurlencode($currentReturn));
 $addressLoginUrl = url('/entrar?redirect=' . rawurlencode('/minha-conta/enderecos'));
+$isStaffVisitor = in_array((string)($authUser['type'] ?? ''), ['admin','seller','operator'], true);
+$staffPanelUrl = ($authUser['type'] ?? '') === 'admin' ? url('/admin') : url('/vendedor');
+$deliveryLink = $isStaffVisitor ? $staffPanelUrl
+    : (!empty($authUser) ? url('/minha-conta/enderecos') : $addressLoginUrl);
 $hasDeliveryAddress = ($authUser['type'] ?? null) === 'customer' && is_array($deliveryAddress ?? null);
 $deliveryPrimary = $hasDeliveryAddress
     ? trim((string) (($deliveryAddress['label'] ?? '') ?: 'Entregar em'))
-    : 'Cadastrar endereço para entrega';
+    : ($isStaffVisitor ? 'Você está navegando como equipe Tuffer' : 'Cadastrar endereço para entrega');
 $deliverySecondary = $hasDeliveryAddress
     ? trim((string) ($deliveryAddress['street'] ?? '') . ', ' . (string) ($deliveryAddress['number'] ?? '') . ' · ' . (string) ($deliveryAddress['city'] ?? '') . '/' . (string) ($deliveryAddress['state'] ?? ''))
     : '';
@@ -89,7 +93,7 @@ $deliverySecondary = $hasDeliveryAddress
         <a href="<?= e(url('/categoria/moda-masculina')) ?>">Moda Masculina</a><a href="<?= e(url('/categoria/moda-feminina')) ?>">Moda Feminina</a><a href="<?= e(url('/categoria/kits')) ?>">Kits</a>
         <?php endif; ?>
     </nav>
-    <a class="delivery-bar<?= $hasDeliveryAddress ? ' has-address' : '' ?>" href="<?= e($authUser ? url('/minha-conta/enderecos') : $addressLoginUrl) ?>">
+    <a class="delivery-bar<?= $hasDeliveryAddress ? ' has-address' : '' ?>" href="<?= e($deliveryLink) ?>">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2"/></svg>
         <span class="delivery-bar__copy"><strong><?= e($deliveryPrimary) ?></strong><?php if ($deliverySecondary !== ''): ?><small><?= e($deliverySecondary) ?></small><?php endif; ?></span>
     </a>
