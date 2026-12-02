@@ -162,7 +162,7 @@ final class CheckoutController extends Controller
         if ((Auth::user()['type'] ?? null) !== 'customer') return null;
         $statement = Database::connection()->prepare('SELECT id,postal_code FROM user_addresses WHERE id=? AND user_id=? LIMIT 1');
         $statement->execute([(int)($_POST['address_id'] ?? 0), Auth::id()]);
-        return $statement->fetch(\\PDO::FETCH_ASSOC) ?: null;
+        return $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
     }
 
     public function store(): string
