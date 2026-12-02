@@ -151,3 +151,19 @@
 .product-quantity-shortcuts button:focus-visible{outline:2px solid #cd142c;outline-offset:2px}
 .product-quantity-shortcuts button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:480px){.product-quantity-shortcuts{gap:6px}.product-quantity-shortcuts button{min-width:54px;min-height:38px}}
+
+/* Compact purchase quantity controls and ensure non-promotional prices stay clean. */
+.product-purchase-card [data-price-discount-row][hidden]{display:none!important}
+.product-purchase-card .buy-form__actions--v2{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch}
+.product-purchase-card .product-quantity-zone{display:grid;gap:11px;min-width:0}
+.product-purchase-card .product-quantity-zone>label{font-size:.79rem;font-weight:800;color:#323b34}
+.product-purchase-card .product-quantity-control{width:100%;max-width:210px;min-height:48px;grid-template-columns:46px minmax(54px,1fr) 46px;border-color:#e0e5df;border-radius:11px}
+.product-purchase-card .product-quantity-control button{font-size:1.25rem;background:#f7f8f6}
+.product-purchase-card .product-quantity-control button:hover{background:#eaecea}
+.product-purchase-card .product-quantity-control input{font-size:1rem}
+.product-purchase-card .product-quantity-hint{margin:2px 0 -5px;font-size:.74rem;color:#78847b}
+.product-purchase-card .product-quantity-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;max-width:340px;margin:0}
+.product-purchase-card .product-quantity-shortcuts button{min-width:0;min-height:43px;padding:10px;border:1px solid #e0e5df;border-radius:10px;background:#fff;color:#29352e;font-size:.88rem;box-shadow:none}
+.product-purchase-card .product-quantity-shortcuts button:hover:not(:disabled){border-color:#be243a;background:#fff7f8;color:#b40b25}
+.product-purchase-card .product-add-button{width:100%;min-height:51px;margin:0}
+@media(max-width:480px){.product-purchase-card .product-quantity-shortcuts{max-width:none}.product-purchase-card .product-quantity-control{max-width:100%}}
