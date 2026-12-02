@@ -79,3 +79,13 @@
 /* Keep cart quantity actions usable for larger wholesale orders. */
 .cart-clean-heading~.cart-layout .quantity-stepper button:disabled{cursor:not-allowed;opacity:.45}
 .cart-clean-heading~.cart-layout .quantity-stepper button:not(:disabled){cursor:pointer}
+
+/* Live cart updates: no page navigation, with clear feedback while saving. */
+.cart-live-message{max-width:1280px;margin:0 auto 16px;padding:11px 16px;border-radius:11px;border:1px solid #dceae0;background:#f1faf3;color:#247146;font-size:.81rem;line-height:1.5}
+.cart-live-message.is-error{background:#fff5f5;border-color:#f1d0d4;color:#a61d32}
+.cart-live-message:empty{display:none}
+[data-ajax-cart-layout].is-cart-saving .quantity-stepper{opacity:.82}
+[data-ajax-cart-layout].is-cart-saving .cart-shipping-choice__button.is-selected{background:#f0f8f2;border-color:#55a67a;box-shadow:0 0 0 2px rgba(39,137,84,.09)}
+[data-ajax-cart-layout].is-cart-saving .cart-shipping-choice__button.is-selected .cart-shipping-choice__indicator{background:#287e4e;color:white;border-color:#287e4e}
+[data-ajax-cart-layout].is-cart-saving .cart-summary{position:relative}
+[data-ajax-cart-layout].is-cart-saving .cart-summary:after{content:'Atualizando…';position:absolute;right:16px;top:14px;font-size:.7rem;font-weight:750;color:#718277;background:#fff;border-radius:8px;padding:4px 8px}
