@@ -56,7 +56,7 @@ final class CartService
 
     public function add(int $variantId, int $quantity): void
     {
-        $quantity = max(1, min(99, $quantity));
+        $quantity = max(1, min(999, $quantity));
         $pdo = Database::connection();
         $statement = $pdo->prepare("SELECT pv.id,pv.price,pv.promotional_price,pv.wholesale_price,p.id product_id,p.seller_id,p.store_id,p.wholesale_enabled,p.wholesale_min_quantity,COALESCE(SUM(sk.quantity-sk.reserved_quantity),0) available FROM product_variants pv JOIN products p ON p.id=pv.product_id JOIN stores st ON st.id=p.store_id JOIN sellers s ON s.id=p.seller_id LEFT JOIN stocks sk ON sk.product_variant_id=pv.id WHERE pv.id=? AND pv.status='active' AND p.status='active' AND p.platform_paused=0 AND st.status='active' AND s.status='active' GROUP BY pv.id,p.id,p.seller_id,p.store_id");
         $statement->execute([$variantId]);
@@ -67,7 +67,7 @@ final class CartService
         $cartId = $this->id(true);
         $existing = $pdo->prepare('SELECT quantity FROM cart_items WHERE cart_id=? AND product_variant_id=?');
         $existing->execute([$cartId, $variantId]);
-        $newQuantity = min((int) $variant['available'], (int) $existing->fetchColumn() + $quantity);
+        $newQuantity = min(999, (int) $variant['available'], (int) $existing->fetchColumn() + $quantity);
         if ($newQuantity < 1) {
             throw new RuntimeException('Produto sem estoque disponível.');
         }
@@ -94,7 +94,7 @@ final class CartService
         $stock->execute([$itemId,$cartId]);
         $available = (int) $stock->fetchColumn();
         if ($available < 1) throw new RuntimeException('Produto sem estoque disponível.');
-        $quantity = min(99, $available, $quantity);
+        $quantity = min(999, $available, $quantity);
         $price = null;
         if ($this->mode() === 'wholesale') {
             $details = $pdo->prepare('SELECT p.id product_id,p.wholesale_min_quantity,pv.id variant_id,pv.wholesale_price FROM cart_items ci JOIN product_variants pv ON pv.id=ci.product_variant_id JOIN products p ON p.id=pv.product_id WHERE ci.id=? AND ci.cart_id=?');
