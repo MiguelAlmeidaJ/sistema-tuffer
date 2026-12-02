@@ -27,3 +27,8 @@
 .checkout-shipping-empty{margin:0;padding:15px;border:1px solid #e9ebe7;border-radius:11px;background:#fafbf9;font-size:.78rem;line-height:1.5;color:#68766b}
 .checkout-shipping-picker [data-shipping-store]+[data-shipping-store]{border-top:1px solid #e9ede8;padding-top:19px}
 @media(max-width:520px){.checkout-shipping-option{padding:13px;gap:9px}.checkout-shipping-option strong{font-size:.77rem}.checkout-shipping-option small{font-size:.66rem}.checkout-shipping-option b{font-size:.76rem}}
+
+.checkout-shipping-change{flex:0 0 auto;align-self:center;border:1px solid #e0e5de;border-radius:10px;background:#fff;color:#334238;font:inherit;font-size:.75rem;font-weight:750;min-height:37px;padding:8px 12px;cursor:pointer}
+.checkout-shipping-change:hover{background:#f6f8f6;border-color:#bfd0c2}
+.checkout-shipping-change:focus-visible{outline:2px solid #c9102e;outline-offset:2px}
+@media(max-width:520px){.checkout-shipping-change{padding:7px 10px;font-size:.69rem}}
