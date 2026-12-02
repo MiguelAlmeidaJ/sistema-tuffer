@@ -44,6 +44,29 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
     if ($secureRequest) $contentSecurityPolicy .= '; upgrade-insecure-requests';
     header('Content-Security-Policy: ' . $contentSecurityPolicy);
 }
+// Keep the public storefront and panels on one hostname. A host-only
+// session cookie from www.tuffer.com.br is not shared with tuffer.com.br.
+// Canonicalize only the known www/apex alias for safe page navigations;
+// never redirect API/webhook POST requests or unrelated hosts.
+if (PHP_SAPI !== 'cli'
+    && strtolower((string)($_ENV['APP_ENV'] ?? '')) === 'production'
+    && in_array(strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET')), ['GET','HEAD'], true)) {
+    $canonical = parse_url((string)($_ENV['APP_URL'] ?? ''));
+    $canonicalHost = strtolower((string)($canonical['host'] ?? ''));
+    $requestHost = strtolower((string)(parse_url('http://' . (string)($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST) ?? ''));
+    $aliasHost = str_starts_with($canonicalHost, 'www.')
+        ? substr($canonicalHost, 4)
+        : ($canonicalHost !== '' ? 'www.' . $canonicalHost : '');
+    if ($canonicalHost !== '' && $requestHost === $aliasHost) {
+        $scheme = strtolower((string)($canonical['scheme'] ?? 'https'));
+        if (in_array($scheme, ['https', 'http'], true)) {
+            $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
+            if ($uri === '' || $uri[0] !== '/' || str_starts_with($uri, '//')) $uri = '/';
+            header('Location: ' . $scheme . '://' . $canonicalHost . $uri, true, 308);
+            exit;
+        }
+    }
+}
 Logger::register();
 Session::start();
 
