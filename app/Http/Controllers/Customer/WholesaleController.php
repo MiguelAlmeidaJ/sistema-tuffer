@@ -18,7 +18,7 @@ use Throwable;
 
 final class WholesaleController extends Controller
 {
-    private const TERMS_VERSION = '2026-07';
+    private const TERMS_VERSION = '2026-12';
     private const EDITABLE = ['draft', 'rejected', 'cancelled'];
     private const DOCUMENT_TYPES = ['cnpj_card', 'articles_of_association', 'responsible_document', 'business_address_proof', 'state_registration', 'other'];
 
@@ -53,7 +53,7 @@ final class WholesaleController extends Controller
         if (time() - (int)($_SESSION['wholesale_lookup_at'] ?? 0) < 3) { http_response_code(429); return '{"error":"Aguarde alguns segundos e tente novamente."}'; }
         $_SESSION['wholesale_lookup_at'] = time();
         try {
-            $data = (new AppServicesWholesaleCompanyLookup())->lookup($cnpj);
+            $data = (new \App\Services\Wholesale\CompanyLookup())->lookup($cnpj);
             return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } catch (Throwable) {
             http_response_code(503);
