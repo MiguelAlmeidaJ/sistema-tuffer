@@ -42,6 +42,8 @@ $router->group(['prefix' => '/minha-conta', 'middleware' => ['auth', 'role:custo
 
     $router->get('/atacado', [WholesaleController::class, 'index']);
     $router->get('/atacado/solicitar', [WholesaleController::class, 'create']);
+    $router->post('/atacado/consultar-cnpj', [WholesaleController::class, 'lookupCompany'], ['csrf']);
+    $router->post('/atacado/confirmar', [WholesaleController::class, 'confirm'], ['csrf']);
     $router->post('/atacado/empresa', [WholesaleController::class, 'saveCompany'], ['csrf']);
     $router->post('/atacado/responsavel', [WholesaleController::class, 'saveResponsible'], ['csrf']);
     $router->post('/atacado/endereco', [WholesaleController::class, 'saveAddress'], ['csrf']);

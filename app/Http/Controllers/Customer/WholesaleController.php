@@ -40,6 +40,69 @@ final class WholesaleController extends Controller
         return $this->step('company', $account);
     }
 
+    public function lookupCompany(): string
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        if (!$this->emailVerified()) { http_response_code(403); return '{"error":"Confirme seu e-mail."}'; }
+        $account = $this->account();
+        if ($account && !in_array($account['status'], self::EDITABLE, true)) { http_response_code(403); return '{"error":"Cadastro em análise."}'; }
+        $validator = new CnpjValidator();
+        $cnpj = $validator->normalize((string)($_POST['cnpj'] ?? ''));
+        if (!$validator->isValid($cnpj)) { http_response_code(422); return '{"error":"Informe um CNPJ válido."}'; }
+        if (time() - (int)($_SESSION['wholesale_lookup_at'] ?? 0) < 3) { http_response_code(429); return '{"error":"Aguarde alguns segundos e tente novamente."}'; }
+        $_SESSION['wholesale_lookup_at'] = time();
+        try {
+            $data = (new AppServicesWholesaleCompanyLookup())->lookup($cnpj);
+            return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            http_response_code(503);
+            return '{"error":"Consulta indisponível. Você pode preencher os dados manualmente."}';
+        }
+    }
+
+    public function confirm(): string
+    {
+        if (!$this->emailVerified()) return $this->blockedEmail();
+        $account = $this->editableAccount();
+        if (!$account) return Response::redirect('/minha-conta/atacado');
+        $cpf = new CpfValidator();
+        $r = ['name'=>trim((string)($_POST['name']??'')), 'cpf'=>$cpf->normalize((string)($_POST['cpf']??'')), 'position'=>trim((string)($_POST['position']??'')), 'email'=>trim((string)($_POST['email']??'')), 'phone'=>trim((string)($_POST['phone']??''))];
+        $a = ['postal_code'=>preg_replace('/\D+/', '', (string)($_POST['postal_code']??'')), 'street'=>trim((string)($_POST['street']??'')), 'number'=>trim((string)($_POST['number']??'')), 'complement'=>trim((string)($_POST['complement']??'')), 'district'=>trim((string)($_POST['district']??'')), 'city'=>trim((string)($_POST['city']??'')), 'state'=>strtoupper(trim((string)($_POST['state']??'')))];
+        $errors = [];
+        if (mb_strlen($r['name']) < 3 || mb_strlen($r['name']) > 190) $errors['name']='Informe o nome completo.';
+        if (!$cpf->isValid($r['cpf'])) $errors['cpf']='Informe um CPF válido.';
+        if (!filter_var($r['email'], FILTER_VALIDATE_EMAIL) || strlen($r['email']) > 190) $errors['email']='Informe um e-mail válido.';
+        if (strlen(preg_replace('/\D+/', '', $r['phone'])) < 10 || strlen($r['phone']) > 30) $errors['phone']='Informe o telefone com DDD.';
+        if (strlen($a['postal_code']) !== 8) $errors['postal_code']='Informe um CEP válido.';
+        foreach (['street'=>190,'number'=>30,'district'=>100,'city'=>100] as $key=>$max) if ($a[$key]==='' || mb_strlen($a[$key])>$max) $errors[$key]='Revise este campo.';
+        if (!preg_match('/^[A-Z]{2}$/D',$a['state'])) $errors['state']='Informe a UF.';
+        if (mb_strlen($r['position'])>100 || mb_strlen($a['complement'])>100) $errors['complement']='Revise cargo e complemento.';
+        if (empty($_POST['truth']) || empty($_POST['terms'])) $errors['terms']='Confirme as declarações e termos.';
+        if ($errors) return $this->validationFailure($errors,$r+$a,'/minha-conta/atacado/solicitar?etapa=responsavel');
+        $pdo=Database::connection(); $pdo->beginTransaction();
+        try {
+            $lock=$pdo->prepare("SELECT status FROM wholesale_accounts WHERE id=? AND user_id=? FOR UPDATE");
+            $lock->execute([$account['id'],Auth::id()]);
+            $status=$lock->fetchColumn();
+            if (!in_array($status,self::EDITABLE,true)) throw new \RuntimeException('Cadastro não editável.');
+            $q=$pdo->prepare('SELECT id FROM wholesale_responsibles WHERE wholesale_account_id=? ORDER BY is_primary DESC,id LIMIT 1');
+            $q->execute([$account['id']]); $id=$q->fetchColumn();
+            if ($id) $pdo->prepare('UPDATE wholesale_responsibles SET name=?,cpf=?,position=?,email=?,phone=? WHERE id=?')->execute([...array_values($r),$id]);
+            else $pdo->prepare('INSERT INTO wholesale_responsibles(name,cpf,position,email,phone,wholesale_account_id,is_primary) VALUES(?,?,?,?,?,?,1)')->execute([...array_values($r),$account['id']]);
+            $q=$pdo->prepare('SELECT id FROM wholesale_addresses WHERE wholesale_account_id=? ORDER BY id LIMIT 1');
+            $q->execute([$account['id']]); $id=$q->fetchColumn();
+            if ($id) $pdo->prepare("UPDATE wholesale_addresses SET postal_code=?,street=?,number=?,complement=?,district=?,city=?,state=? WHERE id=?")->execute([...array_values($a),$id]);
+            else $pdo->prepare("INSERT INTO wholesale_addresses(postal_code,street,number,complement,district,city,state,wholesale_account_id,type) VALUES(?,?,?,?,?,?,?,?,'both')")->execute([...array_values($a),$account['id']]);
+            $pdo->prepare("UPDATE wholesale_accounts SET status='pending',rejection_reason=NULL,submitted_at=NOW(),terms_accepted_at=NOW(),terms_version=? WHERE id=?")->execute([self::TERMS_VERSION,$account['id']]);
+            $pdo->prepare("INSERT INTO wholesale_status_history(wholesale_account_id,previous_status,new_status,changed_by) VALUES(?,?,'pending',?)")->execute([$account['id'],$status,Auth::id()]);
+            $pdo->commit();
+        } catch (Throwable) { if ($pdo->inTransaction()) $pdo->rollBack(); Session::flash('error','Não foi possível enviar o cadastro.'); return Response::redirect('/minha-conta/atacado/solicitar?etapa=responsavel'); }
+        try { $notify=new WholesaleNotificationService(); $notify->admins('submitted','Nova solicitação de atacado',$account['legal_name'].' enviou um cadastro para análise.'); $notify->customer((int)Auth::id(),'submitted','Solicitação recebida','Recebemos seu cadastro. Nossa equipe verificará os dados e avisará sobre a aprovação.'); } catch (Throwable) {}
+        Session::flash('success','Cadastro enviado para análise.');
+        return Response::redirect('/minha-conta/atacado/status');
+    }
+
     public function saveCompany(): string
     {
         if (!$this->emailVerified()) return $this->blockedEmail();
@@ -61,8 +124,9 @@ final class WholesaleController extends Controller
         $errors = [];
         if (!$validator->isValid($cnpj)) $errors['cnpj'] = 'Informe um CNPJ válido.';
         if (mb_strlen($data['legal_name']) < 3) $errors['legal_name'] = 'Informe a razão social.';
-        if (mb_strlen($data['trade_name']) < 2) $errors['trade_name'] = 'Informe o nome fantasia.';
-        if (!in_array($data['state_registration_status'], ['taxpayer', 'exempt', 'non_taxpayer'], true)) $errors['state_registration_status'] = 'Informe a situação da inscrição estadual.';
+        if ($data['trade_name'] === '') $data['trade_name'] = $data['legal_name'];
+        if ($data['state_registration_status'] === '') $data['state_registration_status'] = null;
+        elseif (!in_array($data['state_registration_status'], ['taxpayer', 'exempt', 'non_taxpayer'], true)) $errors['state_registration_status'] = 'Revise a situação da inscrição estadual.';
         if ($data['state_registration_status'] === 'taxpayer' && $data['state_registration'] === '') $errors['state_registration'] = 'Informe a inscrição estadual.';
         if ($data['business_email'] !== '' && !filter_var($data['business_email'], FILTER_VALIDATE_EMAIL)) $errors['business_email'] = 'Informe um e-mail comercial válido.';
         $duplicate = Database::connection()->prepare('SELECT COUNT(*) FROM wholesale_accounts WHERE cnpj=? AND user_id<>?');
@@ -84,6 +148,9 @@ final class WholesaleController extends Controller
         } catch (Throwable) {
             return $this->validationFailure(['cnpj' => 'Não foi possível vincular este CNPJ. Verifique se ele já está cadastrado.'], $data, '/minha-conta/atacado/solicitar');
         }
+        $hint=[];
+        foreach (['postal_code','street','number','complement','district','city','state'] as $key) $hint[$key]=mb_substr(trim((string)($_POST['hint_'.$key]??'')),0,190);
+        $_SESSION['wholesale_address_hint']=[(string)$cnpj=>$hint];
         return Response::redirect('/minha-conta/atacado/solicitar?etapa=responsavel');
     }
 
@@ -187,7 +254,7 @@ final class WholesaleController extends Controller
         $errors = [];
         if (!$related['responsible']) $errors[] = 'responsável';
         if (!$related['address']) $errors[] = 'endereço empresarial';
-        if (!$related['documents']) $errors[] = 'ao menos um documento';
+
         if (empty($_POST['truth']) || empty($_POST['terms'])) $errors[] = 'aceite das declarações e termos';
         if ($errors) { Session::flash('error', 'Complete: ' . implode(', ', $errors) . '.'); return Response::redirect('/minha-conta/atacado/revisao'); }
         $pdo = Database::connection();
@@ -216,6 +283,11 @@ final class WholesaleController extends Controller
         if ($step !== 'company' && !$account) return Response::redirect('/minha-conta/atacado/solicitar');
         $views = ['company' => 'company', 'responsavel' => 'responsible', 'endereco' => 'address', 'documentos' => 'documents'];
         $data = $account ? $this->related($account) : ['account' => null, 'responsible' => null, 'address' => null, 'documents' => [], 'history' => []];
+        if ($step === 'responsavel') {
+            $q=Database::connection()->prepare('SELECT name,email,document,phone FROM users WHERE id=?');
+            $q->execute([Auth::id()]); $data['profile']=$q->fetch() ?: [];
+            $data['suggestedAddress'] = $_SESSION['wholesale_address_hint'][(string)$account['cnpj']] ?? [];
+        }
         return $this->page('customer/wholesale/' . $views[$step], 'layouts/customer', $data + ['pageTitle' => 'Cadastro empresarial', 'step' => $step]);
     }
 
