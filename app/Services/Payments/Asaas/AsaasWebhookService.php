@@ -54,7 +54,7 @@ final class AsaasWebhookService
             $orderStmt->execute([$code]);
             $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($order)) throw new RuntimeException('Pedido Asaas não localizado.', 422);
-            $paymentStmt = $pdo->prepare('SELECT * FROM payments WHERE order_id=? AND provider=? AND (external_order_id=? OR JSON_UNQUOTE(JSON_EXTRACT(provider_payload,'$.asaas_installment_id'))=?) FOR UPDATE');
+            $paymentStmt = $pdo->prepare("SELECT * FROM payments WHERE order_id=? AND provider=? AND (external_order_id=? OR JSON_UNQUOTE(JSON_EXTRACT(provider_payload,'$.asaas_installment_id'))=?) FOR UPDATE");
             $paymentStmt->execute([(int) $order['id'],'asaas',$paymentId,(string)($remote['installment'] ?? '')]);
             $payment = $paymentStmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($payment)) throw new RuntimeException('Cobrança não vinculada ao pedido.', 422);
