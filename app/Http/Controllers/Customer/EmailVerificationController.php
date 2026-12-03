@@ -36,7 +36,7 @@ final class EmailVerificationController extends Controller
         } catch (Throwable) {
             $sent = false;
         }
-        Session::flash($sent ? 'success' : 'error', $sent ? 'Enviamos um código para o seu e-mail.' : 'Não foi possível enviar o e-mail. Verifique a configuração de envio.');
+        Session::flash($sent ? 'success' : 'error', $sent ? 'Solicitação de código registrada. O envio está em processamento. Confira sua caixa de entrada e spam.' : 'Não foi possível solicitar o código. Tente novamente mais tarde.');
         return Response::redirect('/minha-conta/verificar-email');
     }
 
