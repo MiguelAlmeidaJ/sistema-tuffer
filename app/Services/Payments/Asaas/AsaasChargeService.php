@@ -100,14 +100,20 @@ final class AsaasChargeService
             if ($mark->rowCount() !== 1) {
                 throw new RuntimeException('Estado de cobrança alterado. Não reenviar.');
             }
-            $remote = $this->client()->post('/payments', [
+            $request = [
                 'customer' => $customer,
                 'billingType' => $method,
                 'value' => (float) number_format((int) $row['amount_cents'] / 100, 2, '.', ''),
                 'dueDate' => date('Y-m-d', strtotime('+2 days')),
                 'description' => 'Pedido Tuffer ' . (string) $row['code'],
                 'externalReference' => (string) $row['code'],
-            ]);
+            ];
+            if ($row['method'] === 'card' && (int)($row['card_installments'] ?? 1) > 1) {
+                $request['installmentCount'] = (int)$row['card_installments'];
+                $request['totalValue'] = $request['value'];
+                unset($request['value']);
+            }
+            $remote = $this->client()->post('/payments', $request);
         }
         $this->persist($row, $remote);
     }
@@ -144,10 +150,18 @@ final class AsaasChargeService
     {
         $id = trim((string) ($remote['id'] ?? ''));
         $method = ['pix'=>'PIX','boleto'=>'BOLETO','card'=>'CREDIT_CARD'][(string) $row['method']];
+        $count = (int)($row['card_installments'] ?? 1);
+        $group = null;
+        if ($row['method'] === 'card' && $count > 1) {
+            $groupId = (string)($remote['installment'] ?? '');
+            if ($groupId === '') throw new RuntimeException('Parcelamento não retornado pelo Asaas.');
+            $list = $this->client()->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
+            $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], (string)$row['code'], $count, (int)$row['amount_cents']);
+        }
         if (!preg_match('/^pay_[A-Za-z0-9_-]+$/', $id)
             || ($remote['externalReference'] ?? null) !== $row['code']
             || ($remote['billingType'] ?? null) !== $method
-            || (int) round(((float) ($remote['value'] ?? -1)) * 100) !== (int) $row['amount_cents']) {
+            || ($group === null && (int) round(((float) ($remote['value'] ?? -1)) * 100) !== (int) $row['amount_cents'])) {
             throw new RuntimeException('Resposta de cobrança Asaas inconsistente com o pedido.');
         }
         $url = trim((string) ($remote['invoiceUrl'] ?? ''));
@@ -161,12 +175,12 @@ final class AsaasChargeService
         $pdo = $this->pdo();
         $saved = $pdo->prepare(
             "UPDATE payments SET external_order_id=?,checkout_url=?,
-                provider_payload=JSON_OBJECT('asaas_payment_id',?),
+                provider_payload=JSON_OBJECT('asaas_payment_id',?,'asaas_installment_id',?),
                 status=IF(status='pending','waiting_payment',status)
              WHERE id=? AND provider='asaas' AND status IN ('pending','waiting_payment')
                AND (external_order_id IS NULL OR external_order_id=?)"
         );
-        $saved->execute([$id, $url, $id, (int) $row['id'], $id]);
+        $saved->execute([$id, $url, $id, $group['id'] ?? null, (int) $row['id'], $id]);
         if ($saved->rowCount() < 1) {
             $confirm = $pdo->prepare('SELECT external_order_id FROM payments WHERE id=?');
             $confirm->execute([(int) $row['id']]);

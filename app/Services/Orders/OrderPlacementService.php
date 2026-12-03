@@ -30,9 +30,6 @@ final class OrderPlacementService
     public const TERMS_VERSION = 'checkout-2026-07-v1';
 
     private readonly PDO $pdo;
-    private readonly PaymentGateway $gateway;
-    private readonly PagarmePaymentLinkBuilder $paymentLinkBuilder;
-    private readonly PagarmeCheckoutConfiguration $checkoutConfiguration;
     private readonly MarketplaceFinancialPolicy $financialPolicy;
 
     public function __construct(
@@ -43,9 +40,6 @@ final class OrderPlacementService
         ?MarketplaceFinancialPolicy $financialPolicy = null
     ) {
         $this->pdo = $pdo ?? Database::connection();
-        $this->gateway = $gateway ?? new PagarmeClient();
-        $this->paymentLinkBuilder = $paymentLinkBuilder ?? new PagarmePaymentLinkBuilder();
-        $this->checkoutConfiguration = $checkoutConfiguration ?? new PagarmeCheckoutConfiguration();
         $this->financialPolicy = $financialPolicy ?? new MarketplaceFinancialPolicy();
     }
 
@@ -64,7 +58,9 @@ final class OrderPlacementService
         int $addressId,
         array $shippingSelections,
         string $paymentMethod,
-        array $consent = []
+        array $consent = [],
+        int $installments = 1,
+        int $quotedTotal = 0
     ): array {
         $testAccess = $this->pdo->prepare('SELECT id,email,type FROM users WHERE id=? LIMIT 1');
         $testAccess->execute([$userId]);
@@ -114,7 +110,14 @@ final class OrderPlacementService
                 throw new RuntimeException('O total do pedido precisa ser maior que zero.');
             }
 
-            $fingerprint = $this->fingerprint($cart, $selections, $addressId, $paymentMethod);
+            $pricing = null;
+            if ($paymentMethod === 'card') {
+                if ($installments > 1 && !\App\Services\Payments\Asaas\AsaasInstallmentPricing::enabled()) throw new RuntimeException('Parcelamento indisponível.');
+                $pricing = \App\Services\Payments\Asaas\AsaasInstallmentPricing::quote($grandTotalCents, $installments);
+                if ($installments > 1 && $quotedTotal !== $pricing['total']) throw new RuntimeException('Total alterado. Revise o parcelamento.');
+                $grandTotalCents = $pricing['total'];
+            }
+            $fingerprint = $this->fingerprint($cart, $selections, $addressId, $paymentMethod . ':' . $installments . ':' . $grandTotalCents);
             $orderCode = $this->orderCode($cartId, $fingerprint);
             $idempotencyKey = 'checkout-' . $cartId . '-' . substr($fingerprint, 0, 40);
             $orderId = $this->createOrder(
@@ -139,6 +142,11 @@ final class OrderPlacementService
             $paymentId = $this->createPayment(
                 $orderId, $paymentMethod, $grandTotalCents, $idempotencyKey, 'payment_link'
             );
+            if ($pricing !== null) {
+                $this->pdo->prepare('UPDATE payments SET card_installments=?,card_base_amount_cents=?,card_installment_surcharge_cents=?,card_base_provider_rate=?,card_provider_rate=? WHERE id=?')
+                    ->execute([$pricing['count'],$pricing['base'],$pricing['extra'],$pricing['base_rate'],$pricing['rate'],$paymentId]);
+                $this->pdo->prepare('UPDATE orders SET payment_surcharge_total=? WHERE id=?')->execute([$this->money($pricing['extra']),$orderId]);
+            }
             (new JobQueue($this->pdo))->dispatch(
                 'asaas.create_payment',
                 ['payment_id' => $paymentId],

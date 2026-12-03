@@ -16,9 +16,6 @@ use App\Services\Orders\OrderPlacementService;
 use App\Services\Payments\CardInstallmentPricingService;
 use App\Services\Payments\Asaas\AsaasClient;
 use App\Services\Payments\Asaas\AsaasCheckoutAccess;
-use App\Services\Payments\Pagarme\PagarmeCheckoutConfiguration;
-use App\Services\Payments\Pagarme\PagarmeCreditCardOrderService;
-use App\Services\Payments\Pagarme\PagarmeSplitService;
 use App\Services\Queue\JobProcessor;
 use App\Services\Queue\JobQueue;
 use App\Services\Sellers\SellerSalesEligibility;
@@ -89,8 +86,7 @@ final class CheckoutController extends Controller
             'paymentConfigured' => $checkoutAccessStatus === 'allowed',
             'checkoutAccessMessage' => AsaasCheckoutAccess::explanation($checkoutAccessStatus),
             'cardConfigured' => $checkoutAccessStatus === 'allowed',
-            'pagarmePublicKey' => '',
-            'cardTokenUrl' => '',
+            'installmentsEnabled' => \App\Services\Payments\Asaas\AsaasInstallmentPricing::enabled(),
             'shipping' => $shipping,
             'shippingConfigured' => $quoteService->configured(),
             'sandboxTestMode' => AsaasCheckoutAccess::sandbox() && $checkoutAccessStatus === 'allowed',
@@ -257,7 +253,9 @@ final class CheckoutController extends Controller
                 [
                     'version' => OrderPlacementService::TERMS_VERSION,
                     'ip_hash' => hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), (string) ($_ENV['APP_KEY'] ?? 'tuffer-checkout')),
-                ]
+                ],
+                $paymentMethod === 'card' ? (int) ($_POST['card_installments'] ?? 1) : 1,
+                $paymentMethod === 'card' ? (int) ($_POST['card_quoted_total'] ?? 0) : 0
             );
             $paymentId = (int) $result['payment_id'];
 

@@ -79,6 +79,8 @@ final class SandboxOrderCancellationService
                 throw new RuntimeException('Cobrança já concluída ou em situação que exige revisão.');
             }
 
+            if ((int)($payment['card_installments'] ?? 1) > 1) throw new RuntimeException('Cancelamento de parcelamento exige revisão administrativa no Asaas.');
+
             $check = $pdo->prepare("SELECT COUNT(*) FROM fiscal_documents WHERE seller_order_id=? AND status='authorized'");
             $check->execute([(int) $sellerOrders[0]['id']]);
             if ((int)$check->fetchColumn() !== 0) {

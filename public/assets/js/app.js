@@ -992,10 +992,34 @@ document.querySelectorAll('[data-checkout]').forEach(form=>{
   const refreshTotals=()=>{
     const shipping=qa('[data-shipping-price]').reduce((sum,input)=>sum+Number(input.dataset.shippingPrice||0),0);
     const base=Number(q('[data-summary-total]')?.dataset.baseTotal||0);
-    const total=base+shipping;
+    const cents=Math.round((base+shipping)*100);
+    const selector=q('[name="card_installments"]');
+    const card=q('[name="payment_method"]:checked')?.value==='card';
+    let totalCents=cents;
+    let description='Pagamento seguro via Asaas';
+    if(selector){
+      const previous=Number(selector.value||1);
+      const options=[];
+      for(let n=1;n<=12;n++){
+        const extra=n<=6?0:Math.ceil(cents*50/9601);
+        const value=cents+extra;
+        if(n>1&&Math.floor(value/n)<500)continue;
+        options.push({n,value});
+      }
+      selector.replaceChildren(...options.map(({n,value})=>new Option(n+'x de '+money(Math.floor(value/n)/100)+(n<=6?' sem juros':' com acréscimo')+' — total '+money(value/100),String(n))));
+      selector.value=String(options.some(o=>o.n===previous)?previous:1);
+      selector.disabled=!card;
+      if(card){
+        const plan=options.find(o=>o.n===Number(selector.value));
+        totalCents=plan.value;
+        description=plan.n+'x · acréscimo '+money((totalCents-cents)/100)+' · última parcela pode variar centavos';
+      }
+      q('[name="card_quoted_total"]').value=String(totalCents);
+    }
+    const total=totalCents/100;
     if(q('[data-summary-shipping]'))q('[data-summary-shipping]').textContent=shippingComplete()?money(shipping):'Selecione a entrega';
     if(q('[data-summary-total]'))q('[data-summary-total]').textContent=money(total);
-    if(q('[data-installment]'))q('[data-installment]').textContent='Pagamento seguro via Asaas';
+    if(q('[data-installment]'))q('[data-installment]').textContent=description;
     document.querySelectorAll('[data-mobile-total]').forEach(item=>item.textContent=money(total));
     const submit=q('[data-checkout-submit]');
     if(!submit)return;
@@ -1147,6 +1171,7 @@ document.querySelectorAll('[data-checkout]').forEach(form=>{
     cards.payment?.classList.add('is-complete');
     refreshTotals();
   }));
+  q('[name="card_installments"]')?.addEventListener('change',refreshTotals);
   q('[name="terms"]')?.addEventListener('change',refreshTotals);
   document.querySelector('[data-mobile-submit]')?.addEventListener('click',()=>form.requestSubmit());
   let submitting=false;

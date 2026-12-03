@@ -54,18 +54,27 @@ final class AsaasWebhookService
             $orderStmt->execute([$code]);
             $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($order)) throw new RuntimeException('Pedido Asaas não localizado.', 422);
-            $paymentStmt = $pdo->prepare('SELECT * FROM payments WHERE order_id=? AND provider=? AND external_order_id=? FOR UPDATE');
-            $paymentStmt->execute([(int) $order['id'],'asaas',$paymentId]);
+            $paymentStmt = $pdo->prepare('SELECT * FROM payments WHERE order_id=? AND provider=? AND (external_order_id=? OR JSON_UNQUOTE(JSON_EXTRACT(provider_payload,'$.asaas_installment_id'))=?) FOR UPDATE');
+            $paymentStmt->execute([(int) $order['id'],'asaas',$paymentId,(string)($remote['installment'] ?? '')]);
             $payment = $paymentStmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($payment)) throw new RuntimeException('Cobrança não vinculada ao pedido.', 422);
             $expectedType = ['pix'=>'PIX','boleto'=>'BOLETO','card'=>'CREDIT_CARD'][(string) $payment['method']] ?? '';
+            $count = (int)($payment['card_installments'] ?? 1);
+            $group = null;
+            if ($count > 1 && $payment['method'] === 'card') {
+                $saved = json_decode((string)$payment['provider_payload'], true);
+                $groupId = (string)($saved['asaas_installment_id'] ?? '');
+                if ($groupId === '' || ($remote['installment'] ?? null) !== $groupId) throw new RuntimeException('Grupo de parcelas divergente.', 409);
+                $list = ($this->api ?? new AsaasClient())->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
+                $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], $code, $count, (int)$payment['amount_cents']);
+            }
             if ($expectedType !== ($remote['billingType'] ?? null)
-                || (int) round((float) ($remote['value'] ?? -1) * 100) !== (int) $payment['amount_cents']
+                || ($group === null && (int) round((float) ($remote['value'] ?? -1) * 100) !== (int) $payment['amount_cents'])
                 || (int) round((float) $order['grand_total'] * 100) !== (int) $payment['amount_cents']) {
                 throw new RuntimeException('Divergência financeira no webhook Asaas.', 409);
             }
             $remoteStatus = (string) ($remote['status'] ?? '');
-            $paid = in_array($remoteStatus, ['RECEIVED','CONFIRMED'], true);
+            $paid = $group !== null ? $group['paid'] : in_array($remoteStatus, ['RECEIVED','CONFIRMED'], true);
             $storedStatus = 'ignored';
             if ($paid && in_array((string) $order['status'], ['pending_payment','paid','processing','completed'], true)) {
                 if ((string) $payment['status'] !== 'paid') {
