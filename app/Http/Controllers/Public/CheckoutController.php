@@ -43,6 +43,9 @@ final class CheckoutController extends Controller
         }
 
         $user = Auth::user();
+        if (!$user) {
+            return Response::redirect('/entrar?redirect=' . rawurlencode('/checkout'));
+        }
         $addresses = [];
         if (($user['type'] ?? null) === 'customer') {
             $statement = Database::connection()->prepare('SELECT * FROM user_addresses WHERE user_id=? ORDER BY is_default DESC,id DESC');

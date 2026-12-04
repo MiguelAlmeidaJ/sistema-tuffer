@@ -8,30 +8,24 @@ use PHPUnit\Framework\TestCase;
 
 final class GuestAccountGateTest extends TestCase
 {
-    public function testGuestModalAppearsOnlyInPublicLayout(): void
+    public function testPublicLayoutDoesNotForceAuthentication(): void
     {
         $root = dirname(__DIR__, 2);
         $layout = file_get_contents($root . '/resources/views/layouts/public.php');
-        self::assertStringContainsString("if (empty(\$authUser))", $layout);
-        self::assertStringContainsString('components/public/account-gate.php', $layout);
-        self::assertStringContainsString('js/account-gate.js', $layout);
-        self::assertStringNotContainsString('account-gate.php', file_get_contents($root.'/resources/views/layouts/auth.php'));
+        self::assertStringNotContainsString('components/public/account-gate.php', $layout);
+        self::assertStringNotContainsString('js/account-gate.js', $layout);
+        self::assertStringNotContainsString('css/public/account-gate.css', $layout);
     }
 
-    public function testModalHasLoginRegistrationAndGoogleLinks(): void
+    public function testGuestCheckoutRedirectsToLoginAndPaymentRemainsProtected(): void
     {
         $root = dirname(__DIR__, 2);
-        $view = file_get_contents($root . '/resources/views/components/public/account-gate.php');
-        self::assertStringContainsString('data-delay="5000"', $view);
-        self::assertStringContainsString('csrf_field()', $view);
-        self::assertStringContainsString('name="email"', $view);
-        self::assertStringContainsString('name="password"', $view);
-        self::assertStringContainsString('/cadastro?redirect=', $view);
-        self::assertStringContainsString('/auth/google?redirect=', $view);
-        self::assertStringNotContainsString('data-account-gate-close', $view);
-        $js = file_get_contents($root . '/public/assets/js/account-gate.js');
-        self::assertStringContainsString('showModal()', $js);
-        self::assertStringContainsString("event.preventDefault()", $js);
+        $controller = file_get_contents($root . '/app/Http/Controllers/Public/CheckoutController.php');
+        $routes = file_get_contents($root . '/routes/web.php');
+        self::assertStringContainsString("if (!\$user)", $controller);
+        self::assertStringContainsString("Response::redirect('/entrar?redirect=' . rawurlencode('/checkout'))", $controller);
+        self::assertStringContainsString("'/checkout/finalizar', [CheckoutController::class, 'store'], ['auth', 'role:customer', 'csrf']", $routes);
+        self::assertStringContainsString("'/carrinho/adicionar', [CartController::class, 'store'], ['csrf']", $routes);
     }
 
     public function testOAuthReturnRedirectRejectsExternalUrls(): void
