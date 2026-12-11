@@ -1,0 +1,7 @@
+.pix-generation-status{display:flex;align-items:center;gap:18px;padding:18px 0}
+.pix-generation-status h2{margin:0 0 6px}
+.pix-generation-status p{margin:0}
+.pix-generation-spinner{flex:0 0 36px;width:36px;height:36px;border:4px solid #e9e5e1;border-top-color:var(--brand-red,#d90019);border-radius:50%;animation:pix-spin .85s linear infinite}
+@keyframes pix-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.pix-generation-spinner{animation:none}}
+.pix-generation-status.is-delayed .pix-generation-spinner{animation:none}
