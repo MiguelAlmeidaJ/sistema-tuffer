@@ -10,26 +10,27 @@ $method = (string) ($payment['method'] ?? '');
 $paymentStatus = (string) ($payment['status'] ?? '');
 $isPending = ($order['status'] ?? '') === 'pending_payment';
 $qr = trim((string) ($payment['pix_qr_code'] ?? ''));
-$validQr = $qr !== '' && ($payment['pix_expires_at'] ?? '') === '' || false;
 $validQr = $qr !== '' && (empty($payment['pix_expires_at']) || strtotime((string)$payment['pix_expires_at']) > time());
 $image = (string) ($payment['asaas_pix_image'] ?? '');
 $validImage = $image !== '' && strlen($image) < 300000 && preg_match('/^[A-Za-z0-9+\/=]+$/D', $image);
 $remoteUrl = (string) ($payment['checkout_url'] ?? '');
+$livePix = $method === 'pix' && ($payment['provider'] ?? '') === 'asaas' && $isPending;
+$pixReady = $validQr && $validImage;
 ?>
 <nav class="commerce-breadcrumb"><a href="<?=e(url('/produtos'))?>">Loja</a><span>›</span><strong>Confirmação</strong></nav>
 <div class="checkout-result-layout">
   <main class="checkout-result-main">
-    <section class="checkout-result-card checkout-result-hero">
+    <section class="checkout-result-card checkout-result-hero" data-checkout-order-hero>
       <div class="commerce-heading-kicker">PEDIDO REALIZADO</div>
       <h1>Seu pedido foi registrado!</h1>
       <p>Pedido <strong><?=e((string)$order['code'])?></strong> · <?=date('d/m/Y H:i',strtotime((string)$order['created_at']))?></p>
       <?php if ($isPending): ?><div class="checkout-result-alert">Aguardando pagamento. Não é necessário fazer outro pedido.</div><?php else: ?><div class="checkout-result-alert checkout-result-alert--success">Status do pedido: <?=e((string)$order['status'])?></div><?php endif;?>
     </section>
-    <section class="checkout-result-card">
+    <section class="checkout-result-card" data-checkout-payment <?= $livePix ? 'data-pix-live="' . ($pixReady ? 'ready' : 'preparing') . '"' : '' ?>>
       <div class="commerce-heading-kicker">PAGAMENTO</div>
       <?php if (!$isPending): ?>
-        <h2>Pagamento em acompanhamento</h2><p>Consulte o status atualizado do pedido em sua conta.</p>
-      <?php elseif ($method === 'pix' && $validQr): ?>
+        <?php if ($paymentStatus === 'paid'): ?><h2>Pagamento aprovado!</h2><p>Recebemos a confirmação do seu pagamento. Acompanhe seu pedido pela sua conta.</p><?php else: ?><h2>Pagamento em acompanhamento</h2><p>Consulte o status atualizado do pedido em sua conta.</p><?php endif; ?>
+      <?php elseif ($method === 'pix' && $pixReady): ?>
         <h2>Pague com Pix</h2><p>Escaneie o QR Code pelo aplicativo do seu banco ou copie o código Pix.</p>
         <div class="checkout-result-pix">
           <?php if ($validImage): ?><img alt="QR Code do Pix gerado pelo Asaas" width="238" height="238" src="data:image/png;base64,<?=e($image)?>"><?php endif;?>
@@ -41,13 +42,16 @@ $remoteUrl = (string) ($payment['checkout_url'] ?? '');
           </div>
         </div>
       <?php elseif ($method === 'pix'): ?>
-        <h2>Preparando seu Pix</h2>
-        <p>O QR Code ainda não foi disponibilizado. A cobrança está sendo verificada com o Asaas, sem criar outro pedido.</p>
+        <div class="pix-generation-status" role="status" aria-live="polite">
+          <span class="pix-generation-spinner" aria-hidden="true"></span>
+          <div><h2>Gerando seu Pix...</h2>
+          <p data-pix-message>Estamos preparando seu QR Code. Não é necessário atualizar a página.</p></div>
+        </div>
         <?php if ($remoteUrl !== ''): ?><p><a class="button button--secondary" href="<?=e($remoteUrl)?>" target="_blank" rel="noopener noreferrer">Consultar cobrança no Asaas</a></p><?php endif;?>
         <?php if (($payment['job_status'] ?? '') === 'failed'): ?><p class="checkout-result-alert">Falha ao preparar o Pix. Utilize “Verificar pagamento” e, se persistir, informe o código do pedido ao suporte.</p><?php endif;?>
         <form method="post" action="<?=e(url('/checkout/pedido/'.$order['code'].'/pagamento/atualizar'))?>">
           <?=csrf_field()?>
-          <button class="button button--primary" type="submit">Verificar pagamento</button>
+          <button class="button button--primary" type="submit" data-pix-retry>Verificar pagamento</button>
         </form>
       <?php elseif ($remoteUrl !== ''): ?>
         <h2><?= $method === 'card' ? 'Pagamento com cartão' : 'Pagamento por boleto' ?></h2>
@@ -68,5 +72,9 @@ $remoteUrl = (string) ($payment['checkout_url'] ?? '');
     <small>Pagamento <?=e(strtoupper($method))?> · confirmação pelo Asaas</small>
   </aside>
 </div>
+<?php if ($livePix): ?>
+<link rel="stylesheet" href="<?=e(asset('css/public/pix-confirmation.css'))?>">
+<script defer src="<?=e(asset('js/pix-confirmation.js'))?>"></script>
+<?php endif; ?>
 <?php endif; ?>
 </div>
