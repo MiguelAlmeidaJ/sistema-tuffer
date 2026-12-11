@@ -10,7 +10,7 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Exclusivo para testes Sandbox. Não é fluxo de estorno nem de pedidos pagos.
+ * Cancelamento de cobrança pendente, em Sandbox ou produção. Não realiza estorno.
  * O lock nomeado é compartilhado com AsaasChargeService::create().
  */
 final class SandboxOrderCancellationService
@@ -20,16 +20,16 @@ final class SandboxOrderCancellationService
         private readonly ?AsaasClient $api = null
     ) {}
 
-    public function cancel(string $sellerOrderCode, int $selectedStoreId): void
+    public function cancel(string $sellerOrderCode, int $selectedStoreId, int $actorId = 0, string $reason = 'Cancelamento pelo vendedor'): void
     {
-        if (strtolower(trim((string) ($_ENV['ASAAS_ENV'] ?? ''))) !== 'sandbox') {
-            throw new RuntimeException('Cancelamento de teste disponível somente no Sandbox.');
+        if (!in_array(strtolower(trim((string) ($_ENV['ASAAS_ENV'] ?? ''))), ['sandbox','production'], true)) {
+            throw new RuntimeException('Ambiente Asaas inválido.');
         }
         if ($selectedStoreId < 1) throw new RuntimeException('Loja inválida.');
 
         $pdo = $this->database ?? Database::connection();
         $api = $this->api ?? new AsaasClient();
-        if (!$api->configured()) throw new RuntimeException('Asaas Sandbox não configurado.');
+        if (!$api->configured()) throw new RuntimeException('Asaas não configurado.');
 
         // Resolva o pagamento e o pedido ANTES do lock, mas valide tudo novamente
         // dentro da transação ao concluir.
@@ -71,6 +71,9 @@ final class SandboxOrderCancellationService
                 throw new RuntimeException('Pedido com múltiplas operações ou processamento iniciado requer revisão administrativa.');
             }
 
+            $paymentCount = $pdo->prepare('SELECT COUNT(*) FROM payments WHERE order_id=?');
+            $paymentCount->execute([(int)$order['id']]);
+            if ((int)$paymentCount->fetchColumn() !== 1) throw new RuntimeException('Mais de um pagamento vinculado. Revisão administrativa necessária.');
             $payStmt = $pdo->prepare('SELECT * FROM payments WHERE id=? AND order_id=? FOR UPDATE');
             $payStmt->execute([$paymentId,(int) $order['id']]);
             $payment = $payStmt->fetch(PDO::FETCH_ASSOC);
@@ -86,13 +89,18 @@ final class SandboxOrderCancellationService
             if ((int)$check->fetchColumn() !== 0) {
                 throw new RuntimeException('Existe documento fiscal autorizado. Cancele por fluxo administrativo.');
             }
-            $shipment = $pdo->prepare('SELECT status,label_purchase_status FROM shipments WHERE seller_order_id=?');
+            $shipment = $pdo->prepare('SELECT * FROM shipments WHERE seller_order_id=? FOR UPDATE');
             $shipment->execute([(int) $sellerOrders[0]['id']]);
-            $shipmentRow = $shipment->fetch(PDO::FETCH_ASSOC);
-            if (is_array($shipmentRow)
-                && (in_array((string)$shipmentRow['status'], ['purchased','posted','in_transit','delivered'],true)
-                    || in_array((string)$shipmentRow['label_purchase_status'], ['ready','processing','purchased'],true))) {
-                throw new RuntimeException('Este envio possui etiqueta comprada ou postagem em andamento.');
+            $shipmentRows = $shipment->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($shipmentRows as $shipmentRow) {
+                if (in_array((string)$shipmentRow['status'], ['posted','in_transit','delivered','exception'],true)
+                    || in_array((string)$shipmentRow['label_purchase_status'], ['processing','failed'],true)) {
+                    throw new RuntimeException('Envio em trânsito ou com operação incerta. Confira no Melhor Envio.');
+                }
+                if (trim((string)($shipmentRow['external_id'] ?? '')) === ''
+                    && ($shipmentRow['label_purchase_status'] !== 'not_requested' || $shipmentRow['status'] === 'purchased')) {
+                    throw new RuntimeException('Etiqueta sem identificação remota. Revisão necessária.');
+                }
             }
 
             $externalId = trim((string) ($payment['external_order_id'] ?? ''));
@@ -120,7 +128,10 @@ final class SandboxOrderCancellationService
                     throw new RuntimeException('Cobrança não está pendente no Asaas. Verifique pagamentos ou estornos antes de cancelar.');
                 }
                 if ($remoteStatus !== 'DELETED' && empty($remote['deleted'])) {
-                    $api->deletePayment($externalId);
+                    $deleted = $api->deletePayment($externalId);
+                    if (($deleted['deleted'] ?? false) !== true || ($deleted['id'] ?? '') !== $externalId) {
+                        throw new RuntimeException('Asaas não confirmou a exclusão da cobrança. Confira o painel antes de repetir.');
+                    }
                 }
             } else {
                 $marker = json_decode((string)($payment['provider_payload'] ?? ''),true);
@@ -131,6 +142,15 @@ final class SandboxOrderCancellationService
 
             // Só muda estado local depois de confirmar que a cobrança remota
             // inexiste ou foi removida. A transação conserva as reservas.
+            foreach ($shipmentRows as $shipmentRow) {
+                $shipmentExternalId = trim((string)($shipmentRow['external_id'] ?? ''));
+                if ($shipmentExternalId !== '' && $shipmentRow['status'] !== 'cancelled') {
+                    (new \App\Services\Shipping\MelhorEnvioLabelReplacementService($pdo))->cancelForPendingOrder($shipmentRow);
+                }
+                $pdo->prepare("UPDATE shipments SET status='cancelled',label_url=NULL WHERE id=?")->execute([(int)$shipmentRow['id']]);
+            }
+            (new OrderCouponService())->release($pdo,(int)$order['id']);
+            (new \App\Services\Finance\MarketplaceFinancialLedgerService($pdo))->voidPending($paymentId);
             (new OrderInventoryService())->release($pdo,(int)$order['id']);
             $pdo->prepare("UPDATE payments SET status='cancelled' WHERE id=? AND status IN ('pending','waiting_payment','processing')")
                 ->execute([$paymentId]);
@@ -138,8 +158,8 @@ final class SandboxOrderCancellationService
                 ->execute([(int)$sellerOrders[0]['id']]);
             $pdo->prepare("UPDATE orders SET status='cancelled' WHERE id=? AND status='pending_payment'")
                 ->execute([(int)$order['id']]);
-            $pdo->prepare("INSERT INTO order_status_history(order_id,status,notes) VALUES(?,'cancelled',?)")
-                ->execute([(int)$order['id'],'Pedido de teste cancelado pelo vendedor no Asaas Sandbox.']);
+            $pdo->prepare("INSERT INTO order_status_history(order_id,status,notes,created_by) VALUES(?,'cancelled',?,?)")
+                ->execute([(int)$order['id'],mb_substr($reason . ' — cobrança Asaas cancelada e remessa encerrada.',0,500), $actorId > 0 ? $actorId : null]);
             $pdo->commit();
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();

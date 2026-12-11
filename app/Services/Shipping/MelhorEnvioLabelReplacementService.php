@@ -245,6 +245,27 @@ final class MelhorEnvioLabelReplacementService
         throw new RuntimeException($message !== '' ? $message : 'A modalidade selecionada não está mais disponível. Atualize a cotação e tente novamente.');
     }
 
+    /** Called only from the locked pending-order cancellation transaction. */
+    public function cancelForPendingOrder(array $shipment): void
+    {
+        $id = trim((string)($shipment['external_id'] ?? ''));
+        if (!$this->configured() || ($shipment['provider'] ?? '') !== 'melhor_envio'
+            || !preg_match('/^[a-f0-9-]{36}$/iD', $id)
+            || !in_array((string)$shipment['label_purchase_status'], ['cart','purchased','generated','ready'], true)) {
+            throw new RuntimeException('Remessa exige conferência manual no Melhor Envio.');
+        }
+        $remote = $this->request('GET', '/api/v2/me/orders/' . rawurlencode($id));
+        if (($remote['id'] ?? '') !== $id) throw new RuntimeException('Identificador remoto da remessa divergente.');
+        if (in_array(strtolower((string)($remote['status'] ?? '')), ['cancelled','canceled'], true)) return;
+        $response = $this->request('POST', '/api/v2/me/shipment/cancellable', ['orders'=>[$id]]);
+        if ($this->cancellableFlag($response) !== true) throw new RuntimeException('Melhor Envio não confirmou que a etiqueta pode ser cancelada.');
+        $this->cancelRemoteLabel($id, 'Cancelamento de pedido pendente na Tuffer.');
+        $remote = $this->request('GET', '/api/v2/me/orders/' . rawurlencode($id));
+        if (($remote['id'] ?? '') !== $id || !in_array(strtolower((string)($remote['status'] ?? '')), ['cancelled','canceled'], true)) {
+            throw new RuntimeException('Cancelamento da etiqueta ainda não confirmado. Confira o Melhor Envio antes de repetir.');
+        }
+    }
+
     private function assertRemoteCancellable(string $externalId): void
     {
         $response = $this->request('POST', '/api/v2/me/shipment/cancellable', ['orders' => [$externalId]]);

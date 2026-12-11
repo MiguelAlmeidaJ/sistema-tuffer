@@ -51,6 +51,7 @@ $router->group(['prefix' => '/admin', 'middleware' => ['auth', 'role:admin']], s
     $router->post('/monitoramento/alertas/{id}/resolver', [MonitoringController::class, 'resolve'], ['csrf']);
     $router->post('/monitoramento/jobs/{id}/tentar-novamente', [MonitoringController::class, 'retryJob'], ['csrf']);
     $router->get('/pedidos/{code}', [OrderController::class, 'show']);
+    $router->post('/pedidos/{code}/arquivar', [OrderController::class, 'archive'], ['csrf']);
     $router->post('/pedidos/{code}/cancelar', [OrderController::class, 'cancel'], ['csrf']);
     $router->post('/pedidos/{code}/aprovar-manualmente', [OrderController::class, 'approveManualPayment'], ['csrf']);
     $router->post('/pedidos/{code}/remessas/{shipmentId}/sincronizar', [OrderController::class, 'sync'], ['csrf']);

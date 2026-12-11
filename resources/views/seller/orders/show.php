@@ -91,8 +91,8 @@ $recentEvents=array_slice($trackingEvents,0,3);
                     <?php if($labelReady):?><a href="<?=e($shipment['label_url'])?>" target="_blank" rel="noopener noreferrer">Reimprimir etiqueta</a><?php endif;?>
                     <a href="#fiscal">Dados da nota fiscal</a>
                     <?php if($shipment):?><a href="#logistica">Logística e rastreio</a><?php endif;?>
-                    <?php if($isPendingPayment && \App\Services\Payments\Asaas\AsaasCheckoutAccess::sandbox()):?>
-                        <a class="seller-order-action-menu__danger" href="#cancelar-pedido-teste">Cancelar pedido de teste</a>
+                    <?php if($isPendingPayment):?>
+                        <a class="seller-order-action-menu__danger" href="#cancelar-pedido-teste">Cancelar pedido</a>
                     <?php endif;?>
                 </div>
             </details>
@@ -143,11 +143,11 @@ $recentEvents=array_slice($trackingEvents,0,3);
 
     </div>
 
-    <?php if($isPendingPayment && \App\Services\Payments\Asaas\AsaasCheckoutAccess::sandbox()):?>
+    <?php if($isPendingPayment):?>
     <details class="seller-order-cancel" id="cancelar-pedido-teste">
-        <summary><span><strong>Cancelar pedido de teste</strong><small>Disponível apenas para cobrança pendente no Asaas Sandbox</small></span><span aria-hidden="true">⌄</span></summary>
+        <summary><span><strong>Cancelar pedido</strong><small>Disponível para cobrança pendente no Asaas</small></span><span aria-hidden="true">⌄</span></summary>
         <div class="seller-order-cancel__body">
-            <p>Esta ação cancela a cobrança pendente no Asaas Sandbox e libera a reserva de estoque. Não realiza estorno de pagamentos recebidos.</p>
+            <p>Esta ação encerra a cobrança pendente no Asaas, cancela remessas elegíveis e libera as reservas. Não realiza estorno de pagamentos recebidos.</p>
             <form method="post" action="<?=e(url('/vendedor/pedidos/'.$order['code'].'/cancelar-teste'))?>">
                 <?=csrf_field()?>
                 <label for="test-order-confirm-code">Digite o código <strong><?=e($order['code'])?></strong> para confirmar:</label>

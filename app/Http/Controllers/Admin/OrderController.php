@@ -29,7 +29,7 @@ final class OrderController extends Controller
     {
         $status = trim((string) ($_GET['status'] ?? ''));
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
-        $allowed = ['pending_payment', 'active', 'paid', 'processing', 'completed', 'cancelled', 'refunded'];
+        $allowed = ['pending_payment', 'active', 'paid', 'processing', 'completed', 'cancelled', 'refunded', 'archived'];
 
         $sql = "SELECT o.*,u.name customer_name,u.email customer_email,
                        (SELECT COUNT(*) FROM seller_orders so WHERE so.order_id=o.id) store_count,
@@ -55,7 +55,8 @@ final class OrderController extends Controller
                  WHERE 1=1";
         $params = [];
 
-        if (in_array($status, $allowed, true)) {
+        $sql .= $status === 'archived' ? ' AND o.archived_at IS NOT NULL' : ' AND o.archived_at IS NULL';
+        if ($status !== 'archived' && in_array($status, $allowed, true)) {
             if ($status === 'active') {
                 $sql .= " AND o.status IN ('paid','processing')";
             } else {
@@ -79,7 +80,7 @@ final class OrderController extends Controller
                     SUM(status IN ('paid','processing')) active,
                     SUM(status='completed') completed,
                     SUM(status='cancelled') cancelled
-               FROM orders"
+               FROM orders WHERE archived_at IS NULL"
         )->fetch();
 
         return $this->page('admin/orders/index', 'layouts/admin', [
@@ -276,6 +277,14 @@ final class OrderController extends Controller
         $pdo = Database::connection();
 
         try {
+            $asaas = $pdo->prepare("SELECT so.code,COALESCE((SELECT sc.target_store_id FROM store_consolidations sc WHERE sc.source_store_id=so.store_id),so.store_id) store_id FROM orders o JOIN seller_orders so ON so.order_id=o.id JOIN payments p ON p.order_id=o.id AND p.provider='asaas' WHERE o.code=? LIMIT 1");
+            $asaas->execute([$code]);
+            $candidate = $asaas->fetch(PDO::FETCH_ASSOC);
+            if (is_array($candidate)) {
+                (new \App\Services\Orders\SandboxOrderCancellationService($pdo))->cancel((string)$candidate['code'],(int)$candidate['store_id'],(int)Auth::id(),$reasons[$reason].' — '.$details);
+                Session::flash('success','Pedido cancelado no Asaas e na Tuffer. Reservas liberadas.');
+                return Response::redirect('/admin/pedidos');
+            }
             try {
                 (new PagarmeOrderReconciliationService(null, $pdo))->reconcileOrder($code);
             } catch (Throwable $exception) {
@@ -386,6 +395,36 @@ final class OrderController extends Controller
         }
 
         return Response::redirect('/admin/pedidos');
+    }
+
+    public function archive(string $code): string
+    {
+        $restore = ($_POST['restore'] ?? '') === '1';
+        try {
+            $pdo = Database::connection();
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("SELECT id,status,archived_at FROM orders WHERE code=? FOR UPDATE");
+            $stmt->execute([$code]);
+            $order = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$order || $order['status'] !== 'cancelled') throw new RuntimeException('Somente pedidos cancelados podem ser arquivados.');
+            if (!$restore) {
+                $check = $pdo->prepare("SELECT COUNT(*) FROM payments WHERE order_id=? AND status NOT IN ('cancelled','expired','refunded')");
+                $check->execute([(int)$order['id']]);
+                if ((int)$check->fetchColumn() !== 0) throw new RuntimeException('Há pagamentos ainda não encerrados.');
+                $check = $pdo->prepare("SELECT COUNT(*) FROM shipments sh JOIN seller_orders so ON so.id=sh.seller_order_id WHERE so.order_id=? AND (sh.status NOT IN ('pending','cancelled') OR (sh.status='pending' AND (sh.external_id IS NOT NULL AND sh.external_id<>'' OR sh.label_purchase_status<>'not_requested')))");
+                $check->execute([(int)$order['id']]);
+                if ((int)$check->fetchColumn() !== 0) throw new RuntimeException('Há remessas ainda não encerradas.');
+            }
+            $pdo->prepare('UPDATE orders SET archived_at='.($restore?'NULL':'NOW()').' WHERE id=?')->execute([(int)$order['id']]);
+            $pdo->prepare("INSERT INTO order_status_history(order_id,status,notes,created_by) VALUES(?,'cancelled',?,?)")->execute([(int)$order['id'],$restore?'Pedido restaurado à listagem.':'Pedido arquivado pelo administrador.',Auth::id()]);
+            $pdo->commit();
+            Session::flash('success',$restore?'Pedido restaurado.':'Pedido arquivado.');
+        } catch (Throwable $e) {
+            if (isset($pdo) && $pdo->inTransaction()) $pdo->rollBack();
+            Logger::exception($e,['order_code'=>$code],'admin_order_archive');
+            Session::flash('error',$e instanceof RuntimeException ? $e->getMessage() : 'Não foi possível alterar o arquivamento.');
+        }
+        return Response::redirect('/admin/pedidos'.($restore?'?status=archived':''));
     }
 
     public function sync(string $code, string $shipmentId): string

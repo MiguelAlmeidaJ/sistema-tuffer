@@ -28,12 +28,13 @@ final class OrderController extends Controller
         $search = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 100);
         $allowed = ['pending_payment','paid','processing','shipped','delivered','cancelled','refunded'];
         $sql = 'SELECT so.*,o.code order_code,o.order_type,o.created_at order_created_at,u.name customer_name,u.email customer_email,sh.id shipment_id,sh.service_name,sh.carrier_name,sh.tracking_code,sh.status shipment_status FROM seller_orders so JOIN orders o ON o.id=so.order_id JOIN users u ON u.id=o.user_id LEFT JOIN shipments sh ON sh.seller_order_id=so.id WHERE COALESCE((SELECT sc.target_store_id FROM store_consolidations sc WHERE sc.source_store_id=so.store_id),so.store_id)=?';
+        $sql .= ' AND o.archived_at IS NULL';
         $params = [$store['id']];
         if (in_array($status, $allowed, true)) { $sql .= ' AND so.status=?'; $params[] = $status; }
         if ($search !== '') { $sql .= ' AND (so.code LIKE ? OR o.code LIKE ? OR u.name LIKE ? OR u.email LIKE ?)'; $term='%'.$search.'%'; array_push($params,$term,$term,$term,$term); }
         $sql .= ' ORDER BY so.created_at DESC LIMIT 100';
         $statement = Database::connection()->prepare($sql); $statement->execute($params);
-        $counts = Database::connection()->prepare("SELECT COUNT(*) total,SUM(status='pending_payment') pending_payment,SUM(status='paid') paid,SUM(status='processing') processing,SUM(status='shipped') shipped,SUM(status='delivered') delivered,COALESCE(SUM(CASE WHEN status IN ('paid','processing','shipped','delivered') THEN seller_net_total ELSE 0 END),0) net_total FROM seller_orders WHERE COALESCE((SELECT sc.target_store_id FROM store_consolidations sc WHERE sc.source_store_id=seller_orders.store_id),seller_orders.store_id)=?");
+        $counts = Database::connection()->prepare("SELECT COUNT(*) total,SUM(status='pending_payment') pending_payment,SUM(status='paid') paid,SUM(status='processing') processing,SUM(status='shipped') shipped,SUM(status='delivered') delivered,COALESCE(SUM(CASE WHEN status IN ('paid','processing','shipped','delivered') THEN seller_net_total ELSE 0 END),0) net_total FROM seller_orders WHERE order_id IN (SELECT id FROM orders WHERE archived_at IS NULL) AND COALESCE((SELECT sc.target_store_id FROM store_consolidations sc WHERE sc.source_store_id=seller_orders.store_id),seller_orders.store_id)=?");
         $counts->execute([$store['id']]);
         return $this->page('seller/orders/index', 'layouts/seller', ['pageTitle'=>'Pedidos','orders'=>$statement->fetchAll(),'counts'=>$counts->fetch(),'currentStore'=>$store,'sellerStores'=>$context->stores(),'filters'=>['status'=>$status,'q'=>$search]]);
     }
@@ -71,8 +72,8 @@ final class OrderController extends Controller
                 throw new RuntimeException('Para cancelar, digite exatamente o código do pedido.');
             }
             $store = (new SellerStoreContext())->current();
-            (new SandboxOrderCancellationService())->cancel($code,(int)$store['id']);
-            Session::flash('success','Pedido de teste cancelado, cobrança removida no Asaas Sandbox e reserva de estoque liberada.');
+            (new SandboxOrderCancellationService())->cancel($code,(int)$store['id'],(int)\App\Core\Auth::id());
+            Session::flash('success','Pedido cancelado, cobrança Asaas encerrada e reservas liberadas.');
         } catch (Throwable $exception) {
             Session::flash('error',$exception->getMessage());
         }

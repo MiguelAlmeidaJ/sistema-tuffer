@@ -14,10 +14,10 @@ final class SellerSandboxOrderCancellationTest extends TestCase
         $this->root=dirname(__DIR__,2);
     }
 
-    public function testCancellationIsOnlyAvailableForSandboxPendingOrders(): void
+    public function testCancellationSupportsProductionPendingOrders(): void
     {
         $service=file_get_contents($this->root.'/app/Services/Orders/SandboxOrderCancellationService.php');
-        self::assertStringContainsString("!== 'sandbox'", $service);
+        self::assertStringContainsString("['sandbox','production']", $service);
         self::assertStringContainsString("!== 'pending_payment'", $service);
         self::assertStringContainsString("['PENDING','OVERDUE','DELETED']", $service);
         self::assertStringContainsString('OrderInventoryService', $service);

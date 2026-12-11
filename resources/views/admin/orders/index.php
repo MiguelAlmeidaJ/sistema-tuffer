@@ -10,6 +10,7 @@ $statusLabels = [
     'completed' => 'Concluído',
     'cancelled' => 'Cancelado',
     'refunded' => 'Estornado',
+    'archived' => 'Arquivados',
 ];
 $filterBase = url('/admin/pedidos');
 $activeStatus = (string) ($filters['status'] ?? '');
@@ -169,6 +170,13 @@ $metrics = [
                             <td data-label="Ações" class="admin-order-actions-cell">
                                 <div class="admin-order-actions">
                                     <a href="<?=e(url('/admin/pedidos/' . $order['code']))?>" class="admin-order-details">Detalhes <b>→</b></a>
+                                    <?php if ($order['status'] === 'cancelled'): ?>
+                                        <form method="post" action="<?=e(url('/admin/pedidos/'.$order['code'].'/arquivar'))?>" onsubmit="return confirm('Alterar arquivamento deste pedido?')">
+                                            <?=csrf_field()?>
+                                            <input type="hidden" name="restore" value="<?=empty($order['archived_at'])?'0':'1'?>">
+                                            <button class="button button--secondary"><?=empty($order['archived_at'])?'Arquivar':'Restaurar'?></button>
+                                        </form>
+                                    <?php endif; ?>
                                     <?php if ($canCancel): ?>
                                         <button type="button" class="admin-order-cancel-button" data-order-cancel-open="<?=e((string)$order['code'])?>">
                                             Cancelar
