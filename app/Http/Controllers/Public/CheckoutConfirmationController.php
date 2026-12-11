@@ -41,6 +41,22 @@ final class CheckoutConfirmationController extends Controller
         if (is_array($payment) && !\App\Services\Payments\Asaas\AsaasChargeService::trustedInvoiceUrl((string) ($payment['checkout_url'] ?? ''))) {
             $payment['checkout_url'] = null;
         }
+        // Polling autenticado: somente leitura, sem chamar o Asaas ou criar cobranças.
+        if (($_GET['pix_status'] ?? '') === '1') {
+            header('Content-Type: application/json; charset=UTF-8');
+            $pending = $order['status'] === 'pending_payment';
+            $pix = ($payment['provider'] ?? '') === 'asaas' && ($payment['method'] ?? '') === 'pix';
+            $qr = trim((string) ($payment['pix_qr_code'] ?? ''));
+            $expires = (string) ($payment['pix_expires_at'] ?? '');
+            $image = (string) ($payment['asaas_pix_image'] ?? '');
+            $ready = $pix && $pending && $qr !== '' && ($expires === '' || strtotime($expires) > time())
+                && $image !== '' && strlen($image) < 300000 && preg_match('/^[A-Za-z0-9+\\/=]+$/D', $image);
+            return json_encode([
+                'state' => !$pending ? (($payment['status'] ?? '') === 'paid' ? 'paid' : 'closed')
+                    : (!$pix ? 'closed' : ($ready ? 'ready' : 'preparing')),
+                'job_failed' => ($payment['job_status'] ?? '') === 'failed',
+            ], JSON_THROW_ON_ERROR);
+        }
         $itemsStmt = $pdo->prepare(
             'SELECT oi.product_name,oi.quantity,oi.unit_price,oi.total
              FROM order_items oi JOIN seller_orders so ON so.id=oi.seller_order_id
