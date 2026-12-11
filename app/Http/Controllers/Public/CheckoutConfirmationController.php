@@ -16,6 +16,7 @@ final class CheckoutConfirmationController extends Controller
 {
     public function show(string $code): string
     {
+        header('Cache-Control: private, no-store, max-age=0');
         $pdo = Database::connection();
         $stmt = $pdo->prepare('SELECT * FROM orders WHERE code=? AND user_id=? LIMIT 1');
         $stmt->execute([$code, Auth::id()]);
