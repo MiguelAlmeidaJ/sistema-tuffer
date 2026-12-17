@@ -42,7 +42,7 @@ final class AsaasChargeService
     {
         $pdo = $this->pdo();
         $stmt = $pdo->prepare(
-            "SELECT p.*,o.code,o.user_id,o.grand_total,u.name,u.email,u.document,u.phone
+            "SELECT p.*,o.code,o.user_id,o.grand_total,o.status order_status,u.name,u.email,u.document,u.phone
                FROM payments p JOIN orders o ON o.id=p.order_id
                JOIN users u ON u.id=o.user_id WHERE p.id=? LIMIT 1"
         );
@@ -51,7 +51,7 @@ final class AsaasChargeService
         if (!is_array($row) || $row['provider'] !== 'asaas') {
             throw new RuntimeException('Cobrança Asaas não localizada.');
         }
-        if (!in_array($row['status'], ['pending','waiting_payment'], true) || !in_array($row['method'], ['pix','boleto','card'], true)) {
+        if ($row['order_status'] !== 'pending_payment' || !in_array($row['status'], ['pending','waiting_payment'], true) || !in_array($row['method'], ['pix','boleto','card'], true)) {
             return;
         }
         if ((int) $row['amount_cents'] < 1 ||
@@ -63,7 +63,7 @@ final class AsaasChargeService
         if ($existingId !== '') {
             $remote = $this->client()->get('/payments/' . rawurlencode($existingId));
         } else {
-            $remote = $this->findRemote((string) $row['code']);
+            $remote = $this->findRemote((string) $row['code'], (int) ($row['card_installments'] ?? 1));
         }
         if ($remote === null) {
             $marker = json_decode((string) ($row['provider_payload'] ?? ''), true);
@@ -119,13 +119,20 @@ final class AsaasChargeService
     }
 
     /** @return array<string,mixed>|null */
-    private function findRemote(string $code): ?array
+    private function findRemote(string $code, int $count): ?array
     {
-        $result = $this->client()->get('/payments?externalReference=' . rawurlencode($code) . '&limit=10');
-        $data = $result['data'] ?? [];
-        if (!is_array($data)) return null;
+        $result = $this->client()->get('/payments?externalReference=' . rawurlencode($code) . '&limit=100');
+        $data = $result['data'] ?? null;
+        if (!is_array($data) || !empty($result['hasMore'])) throw new RuntimeException('Consulta Asaas incompleta.');
         $matches = array_values(array_filter($data, static fn($p): bool =>
-            is_array($p) && ($p['externalReference'] ?? null) === $code));
+            is_array($p) && ($p['externalReference'] ?? null) === $code && ($p['deleted'] ?? false) !== true));
+        if ($count > 1 && count($matches) === $count) {
+            $first = array_values(array_filter($matches, static fn($p): bool => (int) ($p['installmentNumber'] ?? 0) === 1));
+            if (count($first) === 1 && !empty($first[0]['installment'])
+                && count(array_filter($matches, static fn($p): bool => ($p['installment'] ?? null) === $first[0]['installment'])) === $count) {
+                return $first[0];
+            }
+        }
         if (count($matches) > 1) {
             throw new RuntimeException('Mais de uma cobrança Asaas encontrada: revisão manual necessária.');
         }
@@ -155,7 +162,7 @@ final class AsaasChargeService
         if ($row['method'] === 'card' && $count > 1) {
             $groupId = (string)($remote['installment'] ?? '');
             if ($groupId === '') throw new RuntimeException('Parcelamento não retornado pelo Asaas.');
-            $list = $this->client()->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
+            $list = $this->client()->get('/installments/' . rawurlencode($groupId) . '/payments');
             $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], (string)$row['code'], $count, (int)$row['amount_cents']);
         }
         if (!preg_match('/^pay_[A-Za-z0-9_-]+$/', $id)

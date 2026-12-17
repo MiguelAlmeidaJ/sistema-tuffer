@@ -98,7 +98,7 @@ final class OrderController extends Controller
             }
             unset($sellerOrder);
             $paymentStatement = $pdo->prepare(
-                "SELECT p.provider,p.method,p.status,p.integration_type,p.checkout_url,p.expires_at,
+                "SELECT p.provider,p.method,p.status,p.integration_type,p.checkout_url,p.expires_at,p.card_installments,p.external_order_id,
                         p.asaas_pix_image,
                         p.pix_qr_code,p.pix_qr_code_url,p.pix_expires_at,
                         aj.status async_status,aj.attempts async_attempts,aj.max_attempts async_max_attempts
@@ -126,6 +126,28 @@ final class OrderController extends Controller
             'payment' => $payment,
             'address' => $address,
         ]);
+    }
+
+    public function changePayment(string $code): string
+    {
+        try {
+            if ((Auth::user()['type'] ?? '') !== 'customer' || !\App\Services\Payments\Asaas\AsaasCheckoutAccess::allowed(Auth::user())) {
+                throw new RuntimeException('Alteração indisponível para esta conta.');
+            }
+            $pdo = Database::connection();
+            $id = (new \App\Services\Payments\Asaas\AsaasPaymentChangeService($pdo))->change(
+                $code, (int) Auth::id(),
+                (string) ($_POST['payment_choice'] ?? '')
+            );
+            $result = (new PendingPaymentRecoveryService($pdo))->recover($id, (int) Auth::id());
+            Session::flash('success', ($result['state'] ?? '') === 'ready'
+                ? 'Forma de pagamento atualizada. Continue abaixo.'
+                : 'Forma de pagamento atualizada. A nova cobrança está sendo preparada.');
+        } catch (\Throwable $e) {
+            \App\Core\Logger::exception($e, ['source'=>'customer_payment_change'], 'payment');
+            Session::flash('error', 'Não foi possível concluir a alteração. Confira o pedido antes de tentar novamente. Se persistir, contate o suporte.');
+        }
+        return Response::redirect('/minha-conta/pedidos/' . rawurlencode($code));
     }
 
     public function refreshPayment(string $code): string

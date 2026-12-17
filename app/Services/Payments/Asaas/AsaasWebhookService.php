@@ -57,7 +57,16 @@ final class AsaasWebhookService
             $paymentStmt = $pdo->prepare("SELECT * FROM payments WHERE order_id=? AND provider=? AND (external_order_id=? OR JSON_UNQUOTE(JSON_EXTRACT(provider_payload,'$.asaas_installment_id'))=?) FOR UPDATE");
             $paymentStmt->execute([(int) $order['id'],'asaas',$paymentId,(string)($remote['installment'] ?? '')]);
             $payment = $paymentStmt->fetch(PDO::FETCH_ASSOC);
-            if (!is_array($payment)) throw new RuntimeException('Cobrança não vinculada ao pedido.', 422);
+            if (!is_array($payment)) {
+                // Uma cobrança substituída e removida não pode liquidar o pedido novo.
+                if (($remote['deleted'] ?? false) === true && in_array($remote['status'] ?? '', ['PENDING','OVERDUE'], true)) {
+                    $pdo->prepare("INSERT INTO asaas_webhook_events(event_id,external_payment_id,event_type,status) VALUES(?,?,?,'ignored')")
+                        ->execute([$eventId,$paymentId,$eventType]);
+                    $pdo->commit();
+                    return;
+                }
+                throw new RuntimeException('Cobrança não vinculada ao pedido.', 422);
+            }
             $expectedType = ['pix'=>'PIX','boleto'=>'BOLETO','card'=>'CREDIT_CARD'][(string) $payment['method']] ?? '';
             $count = (int)($payment['card_installments'] ?? 1);
             $group = null;
@@ -65,8 +74,14 @@ final class AsaasWebhookService
                 $saved = json_decode((string)$payment['provider_payload'], true);
                 $groupId = (string)($saved['asaas_installment_id'] ?? '');
                 if ($groupId === '' || ($remote['installment'] ?? null) !== $groupId) throw new RuntimeException('Grupo de parcelas divergente.', 409);
-                $list = ($this->api ?? new AsaasClient())->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
+                $list = ($this->api ?? new AsaasClient())->get('/installments/' . rawurlencode($groupId) . '/payments');
                 $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], $code, $count, (int)$payment['amount_cents']);
+            }
+            if (($remote['deleted'] ?? false) === true && in_array($remote['status'] ?? '', ['PENDING','OVERDUE'], true)) {
+                $pdo->prepare("INSERT INTO asaas_webhook_events(event_id,external_payment_id,event_type,status) VALUES(?,?,?,'ignored')")
+                    ->execute([$eventId,$paymentId,$eventType]);
+                $pdo->commit();
+                return;
             }
             if ($expectedType !== ($remote['billingType'] ?? null)
                 || ($group === null && (int) round((float) ($remote['value'] ?? -1) * 100) !== (int) $payment['amount_cents'])

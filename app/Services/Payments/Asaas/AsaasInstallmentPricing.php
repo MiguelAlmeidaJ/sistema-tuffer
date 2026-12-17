@@ -8,7 +8,12 @@ final class AsaasInstallmentPricing
 {
     public static function enabled(): bool
     {
-        return AsaasCheckoutAccess::sandbox() && filter_var($_ENV['ASAAS_INSTALLMENTS_ENABLED'] ?? false, FILTER_VALIDATE_BOOL);
+        return filter_var($_ENV['ASAAS_INSTALLMENTS_ENABLED'] ?? false, FILTER_VALIDATE_BOOL)
+            && (new AsaasClient())->checkoutEnabled()
+            && (AsaasCheckoutAccess::sandbox() || (
+                strtolower(trim((string) ($_ENV['ASAAS_ENV'] ?? ''))) === 'production'
+                && filter_var($_ENV['ASAAS_PRODUCTION_APPROVED'] ?? false, FILTER_VALIDATE_BOOL)
+            ));
     }
 
     public static function quote(int $base, int $count): array

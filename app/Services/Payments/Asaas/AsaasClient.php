@@ -73,7 +73,8 @@ final class AsaasClient
                 || !filter_var($_ENV['ASAAS_PRODUCTION_APPROVED'] ?? false, FILTER_VALIDATE_BOOL))) {
             throw new RuntimeException('Operações reais Asaas bloqueadas: ative checkout e autorização de produção.');
         }
-        if (!preg_match('~^/(?:customers|payments)(?:[/?][A-Za-z0-9_?=&.%-]+)*$~', $path)) {
+        if (!preg_match('~^/(?:customers|payments)(?:[/?][A-Za-z0-9_?=&.%-]+)*$~', $path)
+            && !($method === 'GET' && preg_match('~^/installments/[A-Za-z0-9_-]+/payments(?:\?limit=100)?$~D', $path))) {
             throw new RuntimeException('Endpoint Asaas não permitido.');
         }
         $curl = curl_init($this->baseUrl . $path);
