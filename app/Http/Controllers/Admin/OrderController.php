@@ -397,6 +397,31 @@ final class OrderController extends Controller
         return Response::redirect('/admin/pedidos');
     }
 
+    public function closeVerifiedTest(string $code): string
+    {
+        $redirect = '/admin/pedidos/' . rawurlencode($code);
+        try {
+            if ((Auth::user()['type'] ?? '') !== 'admin' || ($_POST['confirmation_code'] ?? '') !== $code
+                || ($_POST['external_checked'] ?? '') !== '1') {
+                throw new RuntimeException('Confirme o código e a verificação financeira externa.');
+            }
+            $details = trim((string) ($_POST['details'] ?? ''));
+            if (mb_strlen($details) < 12 || mb_strlen($details) > 240) throw new RuntimeException('Informe a evidência da verificação externa (12 a 240 caracteres).');
+            $pdo = Database::connection();
+            $stmt = $pdo->prepare("SELECT so.code,COALESCE((SELECT sc.target_store_id FROM store_consolidations sc WHERE sc.source_store_id=so.store_id),so.store_id) store_id FROM orders o JOIN seller_orders so ON so.order_id=o.id JOIN payments p ON p.order_id=o.id AND p.provider='asaas' WHERE o.code=? AND o.status='pending_payment' LIMIT 1");
+            $stmt->execute([$code]);
+            $candidate = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!is_array($candidate)) throw new RuntimeException('Pedido Asaas pendente não encontrado.');
+            (new \App\Services\Orders\SandboxOrderCancellationService($pdo))->cancel((string)$candidate['code'],(int)$candidate['store_id'],(int)Auth::id(),'Encerramento de teste: '.$details,true);
+            Session::flash('success','Pedido de teste cancelado e arquivado. Reservas liberadas.');
+            return Response::redirect('/admin/pedidos');
+        } catch (Throwable $e) {
+            Logger::exception($e,['order_code'=>$code],'admin_test_order_close');
+            Session::flash('error',$e instanceof RuntimeException ? $e->getMessage() : 'Não foi possível encerrar o teste.');
+        }
+        return Response::redirect($redirect);
+    }
+
     public function archive(string $code): string
     {
         $restore = ($_POST['restore'] ?? '') === '1';

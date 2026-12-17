@@ -13,6 +13,31 @@
 <div><span>Pagamentos registrados</span><strong><?=count($payments)?></strong></div>
 </div>
 
+<?php if ($order['status']==='pending_payment'): ?>
+<section class="panel order-detail-card" style="margin-bottom:1.25rem">
+ <div class="panel-head"><div><small>AÇÕES ADMINISTRATIVAS</small><h3>Cancelar pedido</h3></div></div>
+ <p>Verifica a cobrança e encerra as reservas do pedido. Não cancela pagamentos confirmados.</p>
+ <form method="post" action="<?=e(url('/admin/pedidos/'.$order['code'].'/cancelar'))?>" data-confirm="Confirma o cancelamento deste pedido?">
+ <?=csrf_field()?>
+ <label>Motivo <select name="reason" required><option value="test_error">Teste / homologação com erro</option><option value="payment_error">Falha no pagamento</option><option value="duplicate">Pedido duplicado</option><option value="customer_request">Solicitação do cliente</option><option value="operational_error">Erro operacional</option><option value="other">Outro motivo</option></select></label>
+ <p><label>Observações <textarea name="details" maxlength="300" rows="2"></textarea></label></p>
+ <button class="button button--secondary">Cancelar pedido</button>
+ </form>
+ <?php if(count($payments)===1 && ($payments[0]['provider']??'')==='asaas' && !empty($payments[0]['external_order_id'])): ?>
+ <details style="margin-top:1rem"><summary>Encerrar pedido de teste com cobrança não localizada (404)</summary>
+ <p>Somente para testes comprovadamente sem recebimento. Confira a cobrança pelo ID e pelo código do pedido em todas as contas/ambientes Asaas utilizados (produção e Sandbox). Confirme que não há cobrança ativa, pagamento ou estorno. O sistema também consultará a conta atual e bloqueará qualquer cobrança localizada.</p>
+ <form method="post" action="<?=e(url('/admin/pedidos/'.$order['code'].'/encerrar-teste'))?>" data-confirm="Encerrar e arquivar este pedido de teste?">
+ <?=csrf_field()?>
+ <p><label>Evidência da verificação externa <textarea name="details" required minlength="12" maxlength="240" rows="3" style="width:100%"></textarea></label></p>
+ <p><label>Digite o código <?=e($order['code'])?> <input name="confirmation_code" required autocomplete="off"></label></p>
+ <p><label class="checkbox"><input type="checkbox" name="external_checked" value="1" required> Confirmei nos ambientes e contas utilizados que não houve recebimento e que nenhuma cobrança permanece ativa.</label></p>
+ <button class="button button--secondary">Encerrar e arquivar teste</button>
+ </form></details>
+ <?php endif;?>
+</section>
+<?php elseif ($order['status']==='cancelled'): ?>
+<section class="panel order-detail-card" style="margin-bottom:1.25rem"><h3>Ações administrativas</h3><form method="post" action="<?=e(url('/admin/pedidos/'.$order['code'].'/arquivar'))?>"><?=csrf_field()?><input type="hidden" name="restore" value="<?=empty($order['archived_at'])?'0':'1'?>"><button class="button button--secondary"><?=empty($order['archived_at'])?'Arquivar pedido':'Restaurar pedido'?></button></form></section>
+<?php endif; ?>
 <?php if (!empty($manualApprovalEligible)): ?>
 <section class="panel" style="margin-bottom:1.25rem;border:1px solid #d6b680">
     <div class="panel-head"><div><small>LIBERAÇÃO ADMINISTRATIVA</small><h3>Liberar pedido para produção</h3></div></div>

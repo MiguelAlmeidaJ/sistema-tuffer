@@ -104,7 +104,7 @@ final class AsaasClient
         $decoded = json_decode($raw, true);
         if ($status < 200 || $status >= 300 || !is_array($decoded)) {
             // Nunca registrar payloads, documentos ou credenciais em logs.
-            throw new RuntimeException('O Asaas não aceitou ou não concluiu a solicitação (HTTP ' . $status . ').');
+            throw new RuntimeException('O Asaas não aceitou ou não concluiu a solicitação (HTTP ' . $status . ').', $status);
         }
         return $decoded;
     }

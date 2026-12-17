@@ -20,7 +20,7 @@ final class SandboxOrderCancellationService
         private readonly ?AsaasClient $api = null
     ) {}
 
-    public function cancel(string $sellerOrderCode, int $selectedStoreId, int $actorId = 0, string $reason = 'Cancelamento pelo vendedor'): void
+    public function cancel(string $sellerOrderCode, int $selectedStoreId, int $actorId = 0, string $reason = 'Cancelamento pelo vendedor', bool $archiveVerifiedTest = false): void
     {
         if (!in_array(strtolower(trim((string) ($_ENV['ASAAS_ENV'] ?? ''))), ['sandbox','production'], true)) {
             throw new RuntimeException('Ambiente Asaas inválido.');
@@ -57,6 +57,11 @@ final class SandboxOrderCancellationService
 
         try {
             $pdo->beginTransaction();
+            if ($archiveVerifiedTest) {
+                $admin = $pdo->prepare("SELECT id FROM users WHERE id=? AND type='admin' AND status='active' FOR UPDATE");
+                $admin->execute([$actorId]);
+                if (!$admin->fetchColumn()) throw new RuntimeException('Encerramento de teste exclusivo de administrador ativo.');
+            }
             $orderStmt = $pdo->prepare('SELECT id,code,status,grand_total FROM orders WHERE id=? FOR UPDATE');
             $orderStmt->execute([(int) $reference['order_id']]);
             $order = $orderStmt->fetch(PDO::FETCH_ASSOC);
@@ -103,6 +108,15 @@ final class SandboxOrderCancellationService
                 }
             }
 
+            // Um job reservado não pode ser encerrado enquanto aguarda o mesmo lock.
+            $jobStmt = $pdo->prepare("SELECT id,status FROM async_jobs WHERE unique_key=? FOR UPDATE");
+            $jobStmt->execute(['asaas-payment:'.$paymentId]);
+            $job = $jobStmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($job) && $job['status'] === 'processing') throw new RuntimeException('Cobrança em processamento. Tente novamente depois.');
+            if ($archiveVerifiedTest && ((string)$payment['status'] === 'processing' || !empty($payment['paid_at']))) {
+                throw new RuntimeException('Pagamento em análise ou recebido. Encerramento de teste bloqueado.');
+            }
+            $missingVerified = false;
             $externalId = trim((string) ($payment['external_order_id'] ?? ''));
             if ($externalId === '') {
                 $result = $api->get('/payments?externalReference='.rawurlencode((string)$order['code']).'&limit=10');
@@ -117,7 +131,24 @@ final class SandboxOrderCancellationService
                 if (!preg_match('/^pay_[A-Za-z0-9_-]+$/', $externalId)) {
                     throw new RuntimeException('Identificador da cobrança inválido.');
                 }
-                $remote = $api->get('/payments/'.rawurlencode($externalId));
+                try {
+                    $remote = $api->get('/payments/'.rawurlencode($externalId));
+                } catch (RuntimeException $exception) {
+                    if (!$archiveVerifiedTest || $exception->getCode() !== 404) throw $exception;
+                    // 404 não prova ausência de pagamento. Exige confirmação administrativa
+                    // independente e pesquisa adicional na conta configurada.
+                    $result = $api->get('/payments?externalReference='.rawurlencode((string)$order['code']).'&limit=100');
+                    if (!is_array($result['data'] ?? null) || !empty($result['hasMore']) || count($result['data']) !== 0) {
+                        throw new RuntimeException('Existe cobrança por referência ou consulta incompleta. Não encerre o teste.');
+                    }
+                    $events = $pdo->prepare("SELECT COUNT(*) FROM asaas_webhook_events WHERE external_payment_id=? AND (event_type IN ('PAYMENT_RECEIVED','PAYMENT_CONFIRMED','PAYMENT_REFUNDED','PAYMENT_PARTIALLY_REFUNDED','PAYMENT_CHARGEBACK_REQUESTED','PAYMENT_CHARGEBACK_DISPUTE') OR status IN ('processed','review_required'))");
+                    $events->execute([$externalId]);
+                    if ((int)$events->fetchColumn() !== 0) throw new RuntimeException('Existe histórico financeiro remoto. Revisão necessária.');
+                    $missingVerified = true;
+                    $remote = null;
+                }
+                if (!$missingVerified) {
+                if ($archiveVerifiedTest) throw new RuntimeException('Cobrança localizada. Use o cancelamento normal.');
                 if (($remote['id'] ?? null) !== $externalId
                     || ($remote['externalReference'] ?? null) !== $order['code']
                     || (int)round((float)($remote['value'] ?? -1)*100) !== (int)$payment['amount_cents']) {
@@ -133,6 +164,7 @@ final class SandboxOrderCancellationService
                         throw new RuntimeException('Asaas não confirmou a exclusão da cobrança. Confira o painel antes de repetir.');
                     }
                 }
+                }
             } else {
                 $marker = json_decode((string)($payment['provider_payload'] ?? ''),true);
                 if (is_array($marker) && !empty($marker['asaas_create_attempted'])) {
@@ -140,6 +172,10 @@ final class SandboxOrderCancellationService
                 }
             }
 
+            if ($archiveVerifiedTest && !$missingVerified) throw new RuntimeException('Use o cancelamento normal para cobranças localizadas ou sem ID remoto.');
+            if (is_array($job) && in_array($job['status'], ['pending','failed'], true)) {
+                $pdo->prepare("UPDATE async_jobs SET status='completed',payload=JSON_OBJECT(),completed_at=NOW(),reserved_at=NULL,reserved_by=NULL,last_error=NULL WHERE id=?")->execute([$job['id']]);
+            }
             // Só muda estado local depois de confirmar que a cobrança remota
             // inexiste ou foi removida. A transação conserva as reservas.
             foreach ($shipmentRows as $shipmentRow) {
@@ -156,10 +192,10 @@ final class SandboxOrderCancellationService
                 ->execute([$paymentId]);
             $pdo->prepare("UPDATE seller_orders SET status='cancelled' WHERE id=? AND status='pending_payment'")
                 ->execute([(int)$sellerOrders[0]['id']]);
-            $pdo->prepare("UPDATE orders SET status='cancelled' WHERE id=? AND status='pending_payment'")
+            $pdo->prepare("UPDATE orders SET status='cancelled'".($archiveVerifiedTest?",archived_at=NOW()":"")." WHERE id=? AND status='pending_payment'")
                 ->execute([(int)$order['id']]);
             $pdo->prepare("INSERT INTO order_status_history(order_id,status,notes,created_by) VALUES(?,'cancelled',?,?)")
-                ->execute([(int)$order['id'],mb_substr($reason . ' — cobrança Asaas cancelada e remessa encerrada.',0,500), $actorId > 0 ? $actorId : null]);
+                ->execute([(int)$order['id'],mb_substr($reason . ($missingVerified ? ' — Asaas HTTP 404; referência sem resultados; administrador confirmou ausência de recebimento e encerramento externo; arquivado.' : ' — cobrança Asaas cancelada e remessa encerrada.'),0,500), $actorId > 0 ? $actorId : null]);
             $pdo->commit();
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) $pdo->rollBack();
