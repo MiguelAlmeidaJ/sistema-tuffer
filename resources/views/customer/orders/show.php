@@ -41,7 +41,7 @@ foreach($sellerOrders as $sellerOrder){foreach($sellerOrder['items'] as $item){$
 <label>Código Pix copia e cola<textarea id="pix-copy-code" readonly rows="5" style="width:100%"><?= e($payment['pix_qr_code']) ?></textarea></label><p><button type="button" class="button button--secondary" data-copy-target="#pix-copy-code">Copiar código Pix</button></p>
 <?php if (!empty($payment['pix_expires_at'])): ?><p><small>Expira em <?= date('d/m/Y H:i', strtotime((string) $payment['pix_expires_at'])) ?></small></p><?php endif; ?>
 <?php elseif (!empty($payment['checkout_url'])): ?><p><?= $isCardPayment ? 'O cartão será preenchido apenas na fatura segura do Asaas.' : 'O retorno do navegador não confirma o pagamento. O pedido será atualizado somente após confirmação autenticada do provedor de pagamento.' ?></p><?php if (empty($payment['expires_at']) || strtotime((string) $payment['expires_at']) > time()): ?><p><a class="button button--primary" href="<?= e($payment['checkout_url']) ?>"><?= $isCardPayment ? 'Continuar pagamento com segurança' : 'Continuar pagamento' ?></a></p><?php endif; ?><?php elseif (($payment['async_status'] ?? '') === 'failed'): ?><p>Não foi possível preparar o pagamento automaticamente. Entre em contato com o suporte e informe o código deste pedido.</p><?php else: ?><p>A cobrança ainda está sendo preparada. Você pode tentar atualizar agora sem criar um pedido duplicado.</p><form method="post" action="<?=e(url('/minha-conta/pedidos/'.$order['code'].'/pagamento/atualizar'))?>"><?=csrf_field()?><button class="button button--primary" type="submit">Atualizar pagamento</button></form><?php endif; ?></section>
-<?php if ($isAsaas && in_array($paymentStatus,['pending','waiting_payment'],true) && !empty($payment['external_order_id']) && (int)($payment['card_installments']??1)===1 && ($payment['async_status']??'')==='completed' && \App\Services\Payments\Asaas\AsaasCheckoutAccess::allowed($authUser??null)): ?>
+<?php if ($isAsaas && in_array($paymentStatus,['pending','waiting_payment'],true) && !empty($payment['external_order_id']) && (int)($payment['card_installments']??1)===1 && ($payment['async_status']??'')==='completed' && \App\Services\Payments\Asaas\AsaasCheckoutAccess::allowed($authUser??null) && \App\Services\Payments\Asaas\AsaasInstallmentPricing::enabled()): ?>
 <section class="panel order-detail-card">
  <h3>Alterar forma de pagamento</h3>
  <p>Escolha uma nova opção para este pedido. A cobrança anterior será removida somente se ainda estiver pendente. Os itens e a entrega serão mantidos.</p>
@@ -81,7 +81,7 @@ foreach($sellerOrders as $sellerOrder){foreach($sellerOrder['items'] as $item){$
    <h3>Resumo do pagamento</h3>
    <dl><div><dt>Produtos</dt><dd><?=$money((float)$order['products_total'])?></dd></div>
    <div><dt>Entrega</dt><dd><?=$money((float)$order['shipping_total'])?></dd></div>
-   <div><dt>Descontos</dt><dd>− <?=$money((float)$order['discount_total'])?></dd></div></dl>
+   <div><dt>Descontos</dt><dd>− <?=$money((float)$order['discount_total'])?></dd></div><?php if((float)($order['payment_surcharge_total']??0)>0):?><div><dt>Acréscimo do parcelamento</dt><dd><?=$money((float)$order['payment_surcharge_total'])?></dd></div><?php endif;?></dl>
    <div class="order-detail-grand"><span>Total do pedido</span><strong><?=$money((float)$order['grand_total'])?></strong></div>
   </section>
   <?php if($address):?>

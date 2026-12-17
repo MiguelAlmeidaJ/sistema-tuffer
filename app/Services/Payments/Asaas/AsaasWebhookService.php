@@ -59,7 +59,8 @@ final class AsaasWebhookService
             $payment = $paymentStmt->fetch(PDO::FETCH_ASSOC);
             if (!is_array($payment)) {
                 // Uma cobrança substituída e removida não pode liquidar o pedido novo.
-                if (($remote['deleted'] ?? false) === true && in_array($remote['status'] ?? '', ['PENDING','OVERDUE'], true)) {
+                if (($remote['deleted'] ?? false) === true && in_array($remote['status'] ?? '', ['PENDING','OVERDUE'], true)
+                    && in_array($eventType, ['PAYMENT_DELETED','PAYMENT_CREATED','PAYMENT_UPDATED','PAYMENT_OVERDUE','PAYMENT_CHECKOUT_VIEWED','PAYMENT_BANK_SLIP_VIEWED'], true)) {
                     $pdo->prepare("INSERT INTO asaas_webhook_events(event_id,external_payment_id,event_type,status) VALUES(?,?,?,'ignored')")
                         ->execute([$eventId,$paymentId,$eventType]);
                     $pdo->commit();
@@ -74,14 +75,8 @@ final class AsaasWebhookService
                 $saved = json_decode((string)$payment['provider_payload'], true);
                 $groupId = (string)($saved['asaas_installment_id'] ?? '');
                 if ($groupId === '' || ($remote['installment'] ?? null) !== $groupId) throw new RuntimeException('Grupo de parcelas divergente.', 409);
-                $list = ($this->api ?? new AsaasClient())->get('/installments/' . rawurlencode($groupId) . '/payments');
+                $list = ($this->api ?? new AsaasClient())->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
                 $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], $code, $count, (int)$payment['amount_cents']);
-            }
-            if (($remote['deleted'] ?? false) === true && in_array($remote['status'] ?? '', ['PENDING','OVERDUE'], true)) {
-                $pdo->prepare("INSERT INTO asaas_webhook_events(event_id,external_payment_id,event_type,status) VALUES(?,?,?,'ignored')")
-                    ->execute([$eventId,$paymentId,$eventType]);
-                $pdo->commit();
-                return;
             }
             if ($expectedType !== ($remote['billingType'] ?? null)
                 || ($group === null && (int) round((float) ($remote['value'] ?? -1) * 100) !== (int) $payment['amount_cents'])
@@ -89,7 +84,7 @@ final class AsaasWebhookService
                 throw new RuntimeException('Divergência financeira no webhook Asaas.', 409);
             }
             $remoteStatus = (string) ($remote['status'] ?? '');
-            $paid = $group !== null ? $group['paid'] : in_array($remoteStatus, ['RECEIVED','CONFIRMED'], true);
+            $paid = ($remote['deleted'] ?? false) !== true && ($group !== null ? $group['paid'] : in_array($remoteStatus, ['RECEIVED','CONFIRMED'], true));
             $storedStatus = 'ignored';
             if ($paid && in_array((string) $order['status'], ['pending_payment','paid','processing','completed'], true)) {
                 if ((string) $payment['status'] !== 'paid') {

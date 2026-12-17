@@ -162,10 +162,10 @@ final class AsaasChargeService
         if ($row['method'] === 'card' && $count > 1) {
             $groupId = (string)($remote['installment'] ?? '');
             if ($groupId === '') throw new RuntimeException('Parcelamento não retornado pelo Asaas.');
-            $list = $this->client()->get('/installments/' . rawurlencode($groupId) . '/payments');
+            $list = $this->client()->get('/installments/' . rawurlencode($groupId) . '/payments?limit=100');
             $group = AsaasInstallmentPricing::validateRemote($remote, $list['data'] ?? [], (string)$row['code'], $count, (int)$row['amount_cents']);
         }
-        if (!preg_match('/^pay_[A-Za-z0-9_-]+$/', $id)
+        if (($remote['deleted'] ?? false) === true || !preg_match('/^pay_[A-Za-z0-9_-]+$/', $id)
             || ($remote['externalReference'] ?? null) !== $row['code']
             || ($remote['billingType'] ?? null) !== $method
             || ($group === null && (int) round(((float) ($remote['value'] ?? -1)) * 100) !== (int) $row['amount_cents'])) {

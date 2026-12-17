@@ -14,6 +14,7 @@ final class AsaasPaymentChangeService
 
     public function change(string $code, int $userId, string $choice): int
     {
+        if (!AsaasInstallmentPricing::enabled()) throw new RuntimeException('Alteração de pagamento temporariamente indisponível.');
         if ($userId < 1 || !preg_match('/^(pix|boleto|card):([1-9]|1[0-2]):([0-9]{1,12})$/D', $choice, $parts)) {
             throw new RuntimeException('Selecione uma forma de pagamento válida.');
         }
