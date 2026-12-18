@@ -42,11 +42,36 @@ final class CarrierFiscalDirectory
         self::parse($raw);
         return trim($raw);
     }
+    public const SOURCE_URL = 'https://centraldeajuda.melhorenvio.com.br/hc/pt-br/articles/31220428174356-Como-preencher-os-dados-da-etiqueta-de-frete';
+
+    /** Published by Melhor Envio, checked 2026-12-18. No inferred addresses. */
+    public static function official(string $carrier, string $service): ?array
+    {
+        $name = mb_strtolower(trim($carrier));
+        foreach ([
+            ['Azul Cargo Express', '09296295000160', 'AZUL LINHAS AEREAS BRASILEIRAS S.A.', '206265026118', ['azul cargo', 'azul cargo express', 'azul']],
+            ['Buslog', '10992167000130', 'METAR LOGISTICA LTDA.', '148694458111', ['buslog']],
+            ['Correios', '34028316000103', 'EMPRESA BRASILEIRA DE CORREIOS E TELEGRAFOS', '', ['correios']],
+            ['iMile', '47173294000117', 'IMILE DELIVERY BRAZIL LIMITADA', '206833780116', ['imile']],
+            ['Jadlog', '04884082000135', 'JADLOG LOGISTICA S.A', '149744148111', ['jadlog']],
+            ['J&T Express', '42584754000186', 'J&T EXPRESS BRAZIL LTDA.', '133512711118', ['jet', 'j&t', 'j&t express', 'j&t express brazil']],
+            ['LATAM Cargo', '02012862000160', 'TAM LINHAS AEREAS S/A', '112347127116', ['latam cargo', 'latam']],
+            ['Loggi', '24217653000195', 'L4B Logística LTDA', '140538606113', ['loggi']],
+            ['Total Express', '73939449000193', 'TEX COURIER S.A', '206214714111', ['total express']],
+        ] as [$label,$cnpj,$legal,$ie,$aliases]) {
+            if (in_array($name,$aliases,true) && self::validCnpj($cnpj)) {
+                return ['carrier'=>$label,'service'=>$service,'cnpj'=>$cnpj,'name'=>$legal,'ie'=>$ie,'address'=>'','source'=>'melhor_envio'];
+            }
+        }
+        return null;
+    }
+
     public static function find(string $carrier,string $service): ?array
     {
         try {
             $rows=self::parse((string)(PlatformSettings::all()['carrier_fiscal_directory']??''));
-            return $rows[self::key($carrier,$service)]??null;
+            $override = $rows[self::key($carrier,$service)] ?? null;
+            return $override !== null ? $override + ['source'=>'admin'] : self::official($carrier,$service);
         } catch(RuntimeException) { return null; }
     }
 }

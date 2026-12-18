@@ -27,7 +27,7 @@ $carrierName=trim((string)($shipment['carrier_name']??''));
 $serviceName=trim((string)($shipment['service_name']??''));
 $carrierFiscal=\App\Services\Shipping\CarrierFiscalDirectory::find($carrierName,$serviceName);
 $carrierCopy=$carrierFiscal ? "Transportadora: ".$carrierFiscal['name']."\nCNPJ: ".$carrierFiscal['cnpj']."\nIE: ".$carrierFiscal['ie']."\nEndereço: ".$carrierFiscal['address'] : '';
-if($carrierCopy!=='') $orderCopy.="\n\nTRANSPORTE (cadastro administrativo; confirme a unidade)\n".$carrierCopy;
+if($carrierCopy!=='') $orderCopy.="\n\nTRANSPORTE (confirme os dados para este envio)\n".$carrierCopy;
 $nextTitle=$isPendingPayment?'Aguardando pagamento':(!$fiscalEligible?'Acompanhar pedido':(!$fiscalAuthorized?'Emitir e registrar NF-e':(!$labelReady?'Comprar etiqueta de envio':($shipmentPosted?'Acompanhar entrega':'Preparar e despachar'))));
 $nextTarget=$isPendingPayment?'':(!$fiscalAuthorized?'#fiscal':'#logistica');
 $carrierSearch=mb_strtolower($carrierName);
@@ -173,7 +173,7 @@ $recentEvents=array_slice($trackingEvents,0,3);
         </div>
         <?php if($shipment):?>
 <div class="seller-carrier-fiscal"><div><small>TRANSPORTADORA · DADOS FISCAIS</small><h4><?=e($carrierName.' · '.$serviceName)?></h4></div>
-<?php if($carrierFiscal):?><dl><div><dt>Razão social</dt><dd><?=e($carrierFiscal['name'])?></dd></div><div><dt>CNPJ</dt><dd><?=e($carrierFiscal['cnpj'])?> <button type="button" class="order-copy-button" data-copy="<?=e($carrierFiscal['cnpj'])?>">Copiar</button></dd></div><div><dt>Inscrição estadual</dt><dd><?=e($carrierFiscal['ie']?:'Não informada')?></dd></div><div><dt>Endereço</dt><dd><?=e($carrierFiscal['address']?:'Não informado')?></dd></div></dl><button type="button" class="order-copy-button" data-copy="<?=e($carrierCopy)?>">Copiar dados da transportadora</button><p>Cadastro administrativo. Confirme se corresponde à unidade responsável por este envio antes de emitir.</p>
+<?php if($carrierFiscal):?><dl><div><dt>Razão social</dt><dd><?=e($carrierFiscal['name'])?></dd></div><div><dt>CNPJ</dt><dd><?=e($carrierFiscal['cnpj'])?> <button type="button" class="order-copy-button" data-copy="<?=e($carrierFiscal['cnpj'])?>">Copiar</button></dd></div><div><dt>Inscrição estadual</dt><dd><?=e($carrierFiscal['ie']?:'Não informada')?></dd></div><div><dt>Endereço</dt><dd><?=e($carrierFiscal['address']?:'Não informado')?></dd></div></dl><button type="button" class="order-copy-button" data-copy="<?=e($carrierCopy)?>">Copiar dados da transportadora</button><p><?php if(($carrierFiscal['source']??'')==='melhor_envio'):?>Fonte: <a href="<?=e(\App\Services\Shipping\CarrierFiscalDirectory::SOURCE_URL)?>" target="_blank" rel="noopener noreferrer">Melhor Envio</a> (consulta em 18/12/2026).<?php else:?>Cadastro administrativo.<?php endif;?> Confirme se corresponde à unidade responsável por este envio antes de emitir.</p>
 <?php else:?><p>Dados fiscais não cadastrados para esta modalidade. Confirme com o Melhor Envio ou a transportadora antes de emitir a nota.</p><?php endif;?></div>
 <?php endif;?>
 <div class="seller-order-copybar seller-order-copybar--light">
