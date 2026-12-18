@@ -53,3 +53,35 @@
 .seller-order-bottom-grid--compact .seller-order-finance{max-width:none}
 @media(max-width:860px){.seller-order-summary-grid{grid-template-columns:1fr 1fr}.seller-order-payment-callout{grid-template-columns:1fr}.seller-order-payment-callout__actions{display:flex;flex-wrap:wrap}}
 @media(max-width:610px){.seller-order-detail{gap:13px}.seller-order-hero{grid-template-columns:1fr;padding:18px}.seller-order-hero__actions--compact{grid-column:1}.seller-order-hero__status{justify-self:start}.seller-order-action-menu{margin-left:0}.seller-order-summary-grid{grid-template-columns:1fr}.seller-order-summary-card{min-height:auto}.seller-order-cancel__body form{grid-template-columns:1fr}.seller-order-action-menu__content{right:auto;left:0}.seller-order-payment-callout{padding:16px}}
+
+/* Compact seller order workspace; scoped to the detail page. */
+.seller-order-detail{gap:14px;max-width:1320px}
+.seller-order-detail .seller-order-hero{padding:18px 22px;gap:12px;border-radius:14px}
+.seller-order-detail .seller-order-hero__actions--compact{padding-top:10px}
+.seller-order-detail .seller-order-summary-card{min-height:0;padding:16px;border-radius:12px}
+.seller-order-detail .seller-order-summary-card h3{font-size:1rem}
+.seller-order-detail .seller-order-summary-card p,.seller-order-detail .seller-order-summary-card dl{font-size:.85rem;line-height:1.55}
+.seller-order-detail .seller-order-disclosure{border-radius:12px}
+.seller-order-detail .seller-order-disclosure>summary{padding:14px 18px}
+.seller-order-detail .seller-order-disclosure>summary strong{font-size:1rem}
+.seller-order-next{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 22px;background:#fff;border:1px solid #e5e0dc;border-left:4px solid var(--brand-red,#d20a16);border-radius:12px}
+.seller-order-next small,.seller-carrier-fiscal small{font-size:.7rem;letter-spacing:.08em;font-weight:800;color:var(--brand-red,#d20a16)}
+.seller-order-next h3{font-size:1.15rem;margin:4px 0}
+.seller-order-next p,.seller-carrier-fiscal p{font-size:.82rem;color:#655f59;line-height:1.5;margin:5px 0}
+.seller-order-detail .seller-order-copybar{background:#f7f7f6;color:#222;padding:12px 18px}
+.seller-order-detail .seller-order-copybar span{color:#655f59;font-size:.75rem}
+.seller-order-detail .seller-order-copybar .order-copy-button:not(.order-copy-button--primary){background:#fff;color:#222;border-color:#ddd}
+.seller-order-detail .seller-order-fiscal__grid{padding:14px;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.seller-order-detail .seller-order-data-card--totals{grid-column:auto}
+.seller-order-detail .seller-order-data-card dt,.seller-order-detail .seller-order-data-card dd{font-size:.78rem}
+.seller-order-detail .seller-order-data-card dl>div{grid-template-columns:minmax(65px,.65fr) minmax(0,1fr);padding:8px 12px}
+.seller-order-detail .seller-order-invoice__fields label,.seller-order-detail .seller-order-invoice__fields input{font-size:.85rem;min-width:0}
+.seller-order-detail .seller-order-invoice p,.seller-order-detail .seller-order-fiscal__head p{font-size:.82rem}
+.seller-order-detail .order-copy-button{font-size:.75rem}
+.seller-carrier-fiscal{padding:16px 20px;border-bottom:1px solid #e8e3dc;background:#fff}
+.seller-carrier-fiscal h4{margin:4px 0;font-size:1rem}
+.seller-carrier-fiscal dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.seller-carrier-fiscal dt{font-size:.75rem;color:#655f59}
+.seller-carrier-fiscal dd{font-size:.9rem;font-weight:700;overflow-wrap:anywhere;margin:4px 0}
+@media(max-width:1000px){.seller-order-detail .seller-order-fiscal__grid{grid-template-columns:1fr 1fr}.seller-order-detail .seller-order-data-card--totals{grid-column:1/-1}}
+@media(max-width:650px){.seller-order-detail .seller-order-fiscal__grid,.seller-carrier-fiscal dl{grid-template-columns:1fr}.seller-order-next{align-items:stretch;flex-direction:column}.seller-order-detail .seller-order-data-card--totals{grid-column:auto}}

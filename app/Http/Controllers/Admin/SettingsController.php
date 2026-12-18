@@ -34,6 +34,7 @@ final class SettingsController extends Controller
             'official_store_reserve_min_amount','official_store_transfer_enabled',
             'official_store_settlement_frequency','marketplace_financial_policy_version',
         ],
+        'transportadoras' => ['carrier_fiscal_directory'],
         'seguranca' => ['admin_session_timeout', 'admin_login_alerts'],
     ];
 
@@ -154,6 +155,9 @@ final class SettingsController extends Controller
     private function sanitize(string $field, mixed $value): string
     {
         $value = trim((string) $value);
+        if ($field === 'carrier_fiscal_directory') {
+            return \App\Services\Shipping\CarrierFiscalDirectory::sanitize($value);
+        }
         if (in_array($field, ['cloudinary_enabled', 'pagarme_enabled', 'melhor_envio_enabled', 'mail_enabled', 'maintenance_mode', 'admin_login_alerts', 'official_store_transfer_enabled'], true)) return $value === '1' ? '1' : '0';
         if (in_array($field, ['primary_color', 'secondary_color', 'accent_color'], true)) {
             if (!preg_match('/^#[0-9a-f]{6}$/i', $value)) throw new RuntimeException('Informe as cores no formato hexadecimal, como #D20A16.');

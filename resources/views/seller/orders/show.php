@@ -25,6 +25,11 @@ $shipmentPosted=in_array($shipmentStatus,['posted','in_transit','delivered'],tru
 $fiscalAuthorized=$fiscalDocument&&($fiscalDocument['status']??'')==='authorized';
 $carrierName=trim((string)($shipment['carrier_name']??''));
 $serviceName=trim((string)($shipment['service_name']??''));
+$carrierFiscal=\App\Services\Shipping\CarrierFiscalDirectory::find($carrierName,$serviceName);
+$carrierCopy=$carrierFiscal ? "Transportadora: ".$carrierFiscal['name']."\nCNPJ: ".$carrierFiscal['cnpj']."\nIE: ".$carrierFiscal['ie']."\nEndereço: ".$carrierFiscal['address'] : '';
+if($carrierCopy!=='') $orderCopy.="\n\nTRANSPORTE (cadastro administrativo; confirme a unidade)\n".$carrierCopy;
+$nextTitle=$isPendingPayment?'Aguardando pagamento':(!$fiscalEligible?'Acompanhar pedido':(!$fiscalAuthorized?'Emitir e registrar NF-e':(!$labelReady?'Comprar etiqueta de envio':($shipmentPosted?'Acompanhar entrega':'Preparar e despachar'))));
+$nextTarget=$isPendingPayment?'':(!$fiscalAuthorized?'#fiscal':'#logistica');
 $carrierSearch=mb_strtolower($carrierName);
 $serviceSearch=mb_strtolower($serviceName);
 $isLoggi=str_contains($carrierSearch,'loggi');
@@ -68,7 +73,7 @@ $recentEvents=array_slice($trackingEvents,0,3);
     <header class="seller-order-detail__heading">
         <div>
             <nav class="seller-order-breadcrumb"><a href="<?=e(url('/vendedor/pedidos'))?>">Pedidos</a><span>›</span><strong>Detalhes do pedido</strong></nav>
-            <h2>Pedido em detalhes</h2>
+            <h2>Detalhes do pedido</h2>
             <p>Acompanhe a operação, os produtos e os próximos passos da entrega.</p>
         </div>
         <a class="button button--secondary" href="<?=e(url('/vendedor/pedidos'))?>">← Voltar para pedidos</a>
@@ -99,7 +104,10 @@ $recentEvents=array_slice($trackingEvents,0,3);
         </div>
     </section>
 
-    <div class="order-detail-highlights order-detail-highlights--seller">
+    <?php if(!$isPendingPayment && $fiscalEligible):?>
+<section class="seller-order-next"><div><small>PRÓXIMA ETAPA</small><h3><?=e($nextTitle)?></h3><p><?=e(!$fiscalAuthorized?'Emita a nota no seu sistema fiscal e registre a chave para o envio.':(!$labelReady?'Confira a nota vinculada e compre a etiqueta.':'Consulte a etiqueta e as orientações de postagem.'))?></p></div><a class="button button--primary" href="<?=e($nextTarget)?>">Continuar →</a></section>
+<?php endif;?>
+<div class="order-detail-highlights order-detail-highlights--seller">
       <div><span>Valor total dos itens</span><strong><?=$money((float)$order['products_total'])?></strong></div>
       <div><span>Itens vendidos</span><strong><?=array_sum(array_map(static fn(array $item):int=>(int)$item['quantity'],$items))?></strong></div>
       <div><span>Recebimento líquido</span><strong><?=$money((float)$order['seller_net_total'])?></strong></div>
@@ -157,13 +165,18 @@ $recentEvents=array_slice($trackingEvents,0,3);
         </div>
     </details>
     <?php endif;?>
-    <details class="seller-order-disclosure" id="fiscal"><summary><span><strong>Dados da nota fiscal</strong><small>Cliente, endereço e informações para emissão</small></span><span aria-hidden="true">⌄</span></summary>
+    <details class="seller-order-disclosure" id="fiscal" <?=($fiscalEligible&&!$fiscalAuthorized)?'open':''?>><summary><span><strong>Dados da nota fiscal</strong><small>Cliente, endereço e informações para emissão</small></span><span aria-hidden="true">⌄</span></summary>
     <section class="panel seller-order-fiscal seller-order-fiscal--refined">
         <div class="seller-order-fiscal__head">
             <div><small>EMISSÃO FISCAL</small><h3>Dados para emissão da NF-e</h3><p>Informações deste subpedido prontas para copiar para o Tiny, FFAdmin ou outro emissor da loja.</p></div>
             <span class="seller-order-fiscal__status seller-order-fiscal__status--<?=e($fiscalStatus)?>"><?=e($fiscalStatusLabel)?></span>
         </div>
-        <div class="seller-order-copybar seller-order-copybar--light">
+        <?php if($shipment):?>
+<div class="seller-carrier-fiscal"><div><small>TRANSPORTADORA · DADOS FISCAIS</small><h4><?=e($carrierName.' · '.$serviceName)?></h4></div>
+<?php if($carrierFiscal):?><dl><div><dt>Razão social</dt><dd><?=e($carrierFiscal['name'])?></dd></div><div><dt>CNPJ</dt><dd><?=e($carrierFiscal['cnpj'])?> <button type="button" class="order-copy-button" data-copy="<?=e($carrierFiscal['cnpj'])?>">Copiar</button></dd></div><div><dt>Inscrição estadual</dt><dd><?=e($carrierFiscal['ie']?:'Não informada')?></dd></div><div><dt>Endereço</dt><dd><?=e($carrierFiscal['address']?:'Não informado')?></dd></div></dl><button type="button" class="order-copy-button" data-copy="<?=e($carrierCopy)?>">Copiar dados da transportadora</button><p>Cadastro administrativo. Confirme se corresponde à unidade responsável por este envio antes de emitir.</p>
+<?php else:?><p>Dados fiscais não cadastrados para esta modalidade. Confirme com o Melhor Envio ou a transportadora antes de emitir a nota.</p><?php endif;?></div>
+<?php endif;?>
+<div class="seller-order-copybar seller-order-copybar--light">
             <div><strong>Copie sem redigitar</strong><span>Todos os dados abaixo pertencem somente à <?=e($currentStore['name'])?>.</span></div>
             <div class="seller-order-copybar__actions"><button type="button" class="order-copy-button" data-copy="<?=e($customerCopy)?>">Copiar cliente</button><?php if($addressCopy!==''):?><button type="button" class="order-copy-button" data-copy="<?=e($addressCopy)?>">Copiar endereço</button><?php endif;?><button type="button" class="order-copy-button order-copy-button--primary" data-copy="<?=e($orderCopy)?>">Copiar todos os dados</button></div>
         </div>
@@ -191,7 +204,7 @@ $recentEvents=array_slice($trackingEvents,0,3);
         <div class="seller-order-items__table"><table><thead><tr><th>Produto</th><th>SKU</th><th>Qtd.</th><th>Unitário</th><th>Subtotal</th></tr></thead><tbody><?php foreach($items as $item):?><tr><td><div class="seller-order-product"><?php if(!empty($item['product_image'])):?><img src="<?=e($item['product_image'])?>" alt=""><?php else:?><span>□</span><?php endif;?><strong><?=e($item['product_name'])?></strong></div></td><td><?=e((string)($item['sku']?:'—'))?></td><td><?=(int)$item['quantity']?></td><td><?=$money((float)$item['unit_price'])?></td><td><strong><?=$money((float)$item['total'])?></strong></td></tr><?php endforeach;?></tbody></table></div>
     </section>
 
-    <details class="seller-order-disclosure" id="logistica"><summary><span><strong>Logística e rastreamento</strong><small>Transportadora, etiqueta e movimentações</small></span><span aria-hidden="true">⌄</span></summary>
+    <details class="seller-order-disclosure" id="logistica" <?=($fiscalAuthorized&&$fiscalEligible)?'open':''?>><summary><span><strong>Logística e rastreamento</strong><small>Transportadora, etiqueta e movimentações</small></span><span aria-hidden="true">⌄</span></summary>
     <section class="panel seller-order-logistics">
         <div class="seller-order-section-head"><div><span>LOGÍSTICA</span><h3>Despacho, etiqueta e rastreamento</h3></div><?php if($shipment):?><a class="button button--secondary" href="<?=e(url('/vendedor/pedidos/'.$order['code'].'/rastreamento'))?>">Ver rastreamento completo →</a><?php endif;?></div>
         <?php if($shipment):?>
@@ -204,7 +217,7 @@ $recentEvents=array_slice($trackingEvents,0,3);
             </div>
             <?php if($labelReady&&!$shipmentPosted):?><div class="seller-order-posting"><div class="seller-order-posting__pin">⌖</div><div class="seller-order-posting__content"><small>ONDE DESPACHAR</small><h4><?=e($postingTitle)?></h4><p><?=e($postingDescription)?></p></div><div class="seller-order-posting__actions"><?php if($postingActionUrl!==''&&$postingActionLabel!==''):?><a class="button button--secondary" href="<?=e($postingActionUrl)?>" target="_blank" rel="noopener noreferrer"><?=e($postingActionLabel)?></a><?php endif;?><a class="button button--primary" href="<?=e($shipment['label_url'])?>" target="_blank" rel="noopener noreferrer">Imprimir etiqueta</a></div></div>
             <?php elseif(!$labelReady&&in_array($order['status'],['paid','processing'],true)):?>
-                <?php if($labelPurchaseConfigured):?><div class="seller-order-label-purchase"><div><strong>Etiqueta ainda não gerada</strong><p>Vincule a NF-e e compre a etiqueta para liberar o despacho.</p></div><form class="resource-form" method="post" action="<?=e(url('/vendedor/pedidos/'.$order['code'].'/comprar-etiqueta'))?>"><?=csrf_field()?><div class="form-grid"><label>Chave de acesso da NF-e<input name="invoice_key" inputmode="numeric" minlength="44" maxlength="44" pattern="[0-9]{44}" required value="<?=e($shipment['invoice_key']??($fiscalDocument['access_key']??''))?>" placeholder="44 dígitos"></label></div><label class="checkbox"><input type="checkbox" name="confirm_purchase" value="1" required> Confirmo a compra da etiqueta com o saldo de fretes da Tuffer.</label><div class="form-actions"><button class="button button--primary">Comprar e gerar etiqueta</button></div></form></div><?php else:?><p>A compra de etiquetas está temporariamente indisponível.</p><?php endif;?>
+                <?php if($labelPurchaseConfigured):?><div class="seller-order-label-purchase"><div><strong>Etiqueta ainda não gerada</strong><p>Vincule a NF-e e compre a etiqueta para liberar o despacho.</p></div><form class="resource-form" method="post" action="<?=e(url('/vendedor/pedidos/'.$order['code'].'/comprar-etiqueta'))?>"><?=csrf_field()?><div class="form-grid"><label>Chave de acesso da NF-e<input name="invoice_key" inputmode="numeric" minlength="44" maxlength="44" pattern="[0-9]{44}" required value="<?=e($fiscalAuthorized?($fiscalDocument['access_key']??''):($shipment['invoice_key']??''))?>" placeholder="44 dígitos"></label></div><label class="checkbox"><input type="checkbox" name="confirm_purchase" value="1" required> Confirmo a compra da etiqueta com o saldo de fretes da Tuffer.</label><div class="form-actions"><button class="button button--primary">Comprar e gerar etiqueta</button></div></form></div><?php else:?><p>A compra de etiquetas está temporariamente indisponível.</p><?php endif;?>
             <?php endif;?>
         <?php else:?><div class="seller-order-empty-logistics">Não há remessa vinculada a este pedido.</div><?php endif;?>
     </section>
